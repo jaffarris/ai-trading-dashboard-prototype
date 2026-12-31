@@ -281,7 +281,7 @@ for risk_key, risk_value in RISK_DEFAULTS.items():
     st.session_state.setdefault(risk_key, risk_value)
 
 header_interval = st.session_state.get("interval_select", "5m").upper()
-st.markdown(f'<div class="terminal-head"><div class="brand"><b>▲ APEX</b>FLOW <span style="color:#607086;font-size:11px">AI TRADING TERMINAL</span></div><div class="status"><span class="live">● LIVE</span> &nbsp; {header_interval} DATA &nbsp; | &nbsp; {datetime.now():%I:%M:%S %p ET}</div></div>', unsafe_allow_html=True)
+st.markdown(f'<div class="terminal-head"><div class="brand"><b>▲ APEX</b>FLOW <span style="color:#607086;font-size:11px">AI TRADING TERMINAL</span></div><div class="status"><span class="live">● LIVE</span> &nbsp; {header_interval} DATA &nbsp; | &nbsp; {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET}</div></div>', unsafe_allow_html=True)
 with st.container(key="terminal_controls"):
     c1,c2,c3,c4,c5,c6,c7=st.columns([1.0,.55,1.18,1.55,.62,.52,.62],gap="small")
     with c1: ticker=st.selectbox("SYMBOL",WATCHLIST,key="ticker_select",on_change=ticker_changed,label_visibility="collapsed")
@@ -451,7 +451,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         unsafe_allow_html=True)
 
     scanner_df=scan_watchlist()
-    eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df["Data valid"].fillna(False)] if not scanner_df.empty else scanner_df
+    eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df.get("Data valid",pd.Series(False,index=scanner_df.index)).fillna(False)] if not scanner_df.empty else scanner_df
     if not eligible_setups.empty:
         best=eligible_setups.iloc[0]
         best_html=(f'<div class="best-setup"><div class="best-cell best-title"><span>Today\'s best setup</span><b>{escape(str(best["Ticker"]))} · {escape(str(best["Signal"]))}</b></div>'
@@ -534,7 +534,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         option_outlook=f'<div class="option-outlook {option_class}"><b>{escape(option_title)}</b><span>{escape(option_reason)}</span></div>'
         explainable_body=f'<div class="reason-grid">{reasons}</div>{option_outlook}<div class="score-total"><span><b>TRADE SCORE · {escape(decision["classification"])} · GRADE {escape(decision["grade"])}</b><div class="micro">Seven setup-specific components · Stock {decision["stock_score"]}/100 · Readiness {decision["trade_readiness"]}% · heuristic, not win probability</div></span><strong>{decision["trade_score"]}/100</strong></div>'
         st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>Explainable AI · Why This Score?</span><span>Auditable</span></div><div class="panel-body">{explainable_body}</div></div>',unsafe_allow_html=True)
-    st.markdown(f'<div class="foot">Updated {datetime.now():%I:%M:%S %p} · Yahoo Finance data may be delayed · Decision support only, not trade instructions</div>',unsafe_allow_html=True)
+    st.markdown(f'<div class="foot">Updated {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET} · Yahoo Finance data may be delayed · Decision support only, not trade instructions</div>',unsafe_allow_html=True)
 
 
     st.markdown(f'<details class="mobile-section"><summary>Price Movement Analysis</summary><div class="mobile-section-body"><table class="movement-table"><tbody>{movement_rows}</tbody></table></div></details>',unsafe_allow_html=True)
