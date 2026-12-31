@@ -374,14 +374,13 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         st.error(f"No current-session data returned for {ticker}."); return
     last=data.iloc[-1]; latest=float(last["Close"])
     data_quality=assess_data_quality(data,interval)
-    st.caption(f"Source: Yahoo Finance • Last bar started {data_quality.get('bar_time','—')} • {data_quality['label']} • Indicator grades are heuristics, not win probabilities.")
+    st.caption(f"Source: Yahoo Finance • Last bar started {data_quality.get('bar_time','—')} • {data_quality['label']} • Selected symbol checks every 5 seconds; feed may lag. Scores are heuristic.")
     volume=analyze_volume(data); trend=analyze_trend(data)
     manual_support=st.session_state.get("manual_support") or None
     manual_resistance=st.session_state.get("manual_resistance") or None
     levels=analyze_levels(data,interval,volume,manual_support,manual_resistance)
     support,resistance=levels["support"],levels["resistance"]
     patterns=detect_candlestick_statuses(data)
-    quick_slot=st.empty()
     refs={"Session open":float(data["Open"].iloc[0]),"Previous candle close":float(data["Close"].iloc[-2]) if len(data)>1 else latest,"Recent swing high":float(data["High"].tail(20).max()),"VWAP":float(last["VWAP"])}
     move_pct=percentage_move(latest,refs[reference_choice]); pullback_pct=percentage_move(latest,float(data["High"].tail(20).max())); session_move=percentage_move(latest,float(data["Open"].iloc[0]))
     def benchmark(symbol):
@@ -397,13 +396,6 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     market=analyze_market_context(data,spy,qqq,sector,sector_symbol)
     risk_settings={key:st.session_state.get(key,value) for key,value in RISK_DEFAULTS.items()}
     decision=build_conservative_decision(ticker,data,interval,market,trend,volume,levels,data_quality,risk_settings=risk_settings)
-    if section == "Chart":
-        with st.container(key="chart_first_workspace"):
-            chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
-            with chart_col:
-                render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns, plan_levels=chart_plan_levels(decision,data_quality), data_delayed=data_quality.get("delayed",True))
-            with watchlist_col:
-                st.caption("Watchlist • cached one minute")
     alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold) if section == "Analysis" else []
     expected=decision["expected"]
     prior_close=float(data["Close"].iloc[-2]) if len(data)>1 else latest
@@ -453,13 +445,20 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     else:
         risk_details="Enter actual option ask in Risk to calculate a size limit and exit scenarios."
     action_note="Stock setup only; option spread and liquidity not verified." if review else "Not a qualified entry; size calculation is hypothetical only."
-    quick_slot.markdown(
+    st.markdown(
         f'<div class="quick-decision"><div class="quick-lead"><div class="decision-label">Setup status · {escape(ticker)} {escape(interval.upper())}</div><div class="decision-action {action_class}">{escape(display_action)}</div><div>{escape(reason)}</div></div>'
         f'<div><div class="decision-label">Candle pattern</div><b>{escape(pattern_display)}</b><br><span class="micro">{escape(trend["label"])} · {escape(volume["quality"])}</span></div>'
         f'<div><div class="decision-label">Setup quality</div><b>{decision["trade_score"]}/100 · Grade {escape(decision["grade"])}</b><br><span class="micro">R/R {expected["risk_reward"]:.1f}:1 · readiness {decision["trade_readiness"]}/100 (not odds)</span></div>'
         f'<div><div class="decision-label">Underlying entry / exits</div><b>{escape(decision["entry_condition"])}</b><br><span class="micro">Invalidation: {escape(decision["invalidation"])} · Target: {escape(decision["first_target"])}</span></div>'
         f'<div class="quick-size"><div class="decision-label">Option sizing • manual risk inputs</div><b>{escape(budget)}</b><br><span class="micro">{escape(risk_details)} {escape(action_note)}</span></div>'
         f'{warning_html}{conflict_html}</div>',unsafe_allow_html=True)
+    if section == "Chart":
+        with st.container(key="chart_first_workspace"):
+            chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
+            with chart_col:
+                render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns, plan_levels=chart_plan_levels(decision,data_quality), data_delayed=data_quality.get("delayed",True))
+            with watchlist_col:
+                st.caption("Watchlist • cached one minute")
     best_slot=st.empty()
     pattern_name=decision.get("pattern",{}).get("name","No clear pattern"); pattern_bias=decision.get("pattern",{}).get("bias","Neutral")
     if decision.get("pattern",{}).get("status")=="FORMING": pattern_name=f"Forming {pattern_name}"
