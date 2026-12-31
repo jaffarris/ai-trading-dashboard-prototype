@@ -39,6 +39,20 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(doji["bias"], "Neutral")
         self.assertTrue(doji["confirmation"])
 
+    def test_early_detection_keeps_closed_inside_bar_pending(self):
+        data = market_frame()
+        data.loc[data.index[-3], ["Open","High","Low","Close"]] = [104,107,101,105]
+        data.loc[data.index[-2], ["Open","High","Low","Close"]] = [104,105,103,104.5]
+        data.loc[data.index[-1], ["Open","High","Low","Close"]] = [105,108,104,107.5]
+        now = data.index[-1] + pd.Timedelta(minutes=2)
+        row = next(r for r in detect_candlestick_statuses(data,now=now) if r["name"] == "Inside Bar")
+        self.assertEqual(row["status"], "WATCH")
+        self.assertFalse(row["confirmed"])
+        self.assertEqual(row["detected_at"], data.index[-2])
+        self.assertIn("Intrabar boundary crossed",row["context_note"])
+        row = next(r for r in detect_candlestick_statuses(data,now=now+pd.Timedelta(minutes=4)) if r["name"] == "Inside Bar")
+        self.assertEqual(row["status"], "CONFIRMED")
+
     def test_inside_bar_needs_mother_range_break(self):
         data = market_frame()
         data.loc[data.index[-3], ["Open","High","Low","Close"]] = [104,107,101,105]

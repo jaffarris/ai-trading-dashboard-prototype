@@ -186,3 +186,17 @@ class RiskEngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OptionSizingTests(unittest.TestCase):
+    def test_full_premium_and_daily_cap(self):
+        from risk_engine import option_risk_preview
+        risk={"locked":False,"max_risk_dollars":20,"loss_limit_dollars":30}
+        size=option_risk_preview(risk,{"daily_pnl":-20,"option_fee":.65},.04,20,30)
+        self.assertEqual(size["budget"],10)
+        self.assertEqual(size["max_contracts"],2)
+        self.assertAlmostEqual(size["stop"],.032)
+        self.assertAlmostEqual(size["target"],.052)
+        risk["locked"]=True
+        self.assertEqual(option_risk_preview(risk,{},.01,20,30)["max_contracts"],0)
+        self.assertIsNone(option_risk_preview(risk,{},0,20,30)["max_contracts"])

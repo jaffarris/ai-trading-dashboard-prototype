@@ -275,13 +275,13 @@ def pattern_trigger_bounds(data: pd.DataFrame, name: str, pattern_time) -> tuple
     return float(bar["High"]), float(bar["Low"])
 
 
-def detect_candlestick_statuses(data: pd.DataFrame) -> list[dict]:
+def detect_candlestick_statuses(data: pd.DataFrame, now=None) -> list[dict]:
     """Add detection time and next-candle confirmation state for the UI."""
     rows = detect_candlestick_patterns(data)
     if data.empty:
         return rows
     current_time = data.index[-1]
-    current_complete = _bar_is_complete(data)
+    current_complete = _bar_is_complete(data, now=now)
     for row in rows:
         row["detected_at"] = current_time if row["detected"] else None
         row["confirmed_at"] = current_time if row["detected"] and not row["confirmation"] else None
@@ -296,10 +296,11 @@ def detect_candlestick_statuses(data: pd.DataFrame) -> list[dict]:
         if row["detected"]:
             row["status"] = "FORMING" if not current_complete else "WATCH" if row["confirmation"] else "COMPLETE"
 
-    if len(data) < 3 or not current_complete:
+    if len(data) < 3:
         return rows
     previous_rows = detect_candlestick_patterns(data.iloc[:-1])
-    pattern_bar = data.iloc[-2]
+    if not _bar_is_complete(data, position=-2, now=now):
+        return rows
     confirmation_bar = data.iloc[-1]
     close = float(confirmation_bar["Close"])
     by_name = {row["name"]: row for row in rows}
@@ -311,6 +312,15 @@ def detect_candlestick_statuses(data: pd.DataFrame) -> list[dict]:
         bullish_break = close > high
         bearish_break = close < low
         confirmation_direction = "Bullish" if bullish_break else "Bearish" if bearish_break else "Neutral"
+        if not current_complete:
+            # Keep a completed pattern visible while its confirmation candle forms.
+            # An intrabar crossing is not confirmation and can reverse before close.
+            row = by_name[previous["name"]]
+            row.update(previous)
+            row.update({"detected": True, "confirmed": False, "status": "WATCH", "detected_at": data.index[-2], "confirmed_at": None})
+            if confirmation_direction != "Neutral":
+                row["context_note"] = (previous.get("context_note", "") + "; Intrabar boundary crossed; wait for completed candle.").lstrip("; ")
+            continue
         if previous["name"] in {"Doji", "Spinning Top"}:
             context_bias = previous.get("context_bias", "Neutral")
             avg_volume = float(confirmation_bar.get("AVG_VOLUME20", 0))

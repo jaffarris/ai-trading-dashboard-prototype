@@ -572,6 +572,21 @@ def assess_risk_controls(settings: dict, trade_grade: str | None = None) -> dict
             "loss_limit_dollars": loss_limit, "profit_lock_dollars": profit_lock}
 
 
+def option_risk_preview(risk: dict, settings: dict, ask: float, stop_pct: float, target_pct: float) -> dict:
+    """Arithmetic risk cap for a standard long option, not a trade recommendation."""
+    per_trade=max(0.0,_finite(risk.get("max_risk_dollars")))
+    daily_remaining=max(0.0,_finite(risk.get("loss_limit_dollars"))+min(0.0,_finite(settings.get("daily_pnl"))))
+    budget=0.0 if risk.get("locked") else min(per_trade,daily_remaining)
+    premium=max(0.0,_finite(ask))
+    # Full premium exposure plus a manually entered estimated round-trip fee.
+    fees=max(0.0,_finite(settings.get("option_fee")))
+    cost=premium*100+fees
+    max_contracts=int(np.floor((budget+1e-9)/cost)) if premium>0 and cost>0 else None
+    return {"budget":budget,"max_contracts":max_contracts,"cost":cost if premium>0 else None,
+            "stop":premium*(1-min(100,max(0,_finite(stop_pct)))/100) if premium else None,
+            "target":premium*(1+max(0,_finite(target_pct))/100) if premium else None}
+
+
 def build_conservative_decision(ticker: str, data: pd.DataFrame, interval: str,
                                 market: dict, trend: dict, volume: dict,
                                 levels: dict, data_quality: dict,

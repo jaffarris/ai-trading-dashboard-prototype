@@ -22,15 +22,14 @@ def to_chart_timestamp(index, interval_seconds: int) -> int:
     return (int(wall_clock_utc.timestamp()) // interval_seconds) * interval_seconds
 
 
-def get_intraday_data(ticker: str, period: str = "1d", interval: str = "5m", prepost: bool = True) -> pd.DataFrame:
+def get_intraday_data(ticker: str, period: str = "1d", interval: str = "5m", prepost: bool = True, refresh_seconds: int = 15) -> pd.DataFrame:
     """Fetch intraday candles from Yahoo's public chart endpoint."""
-    # The UI refreshes every 15 seconds, so a shorter network cache only creates
-    # duplicate Yahoo requests without making the visible chart any fresher.
-    bucket = int(time.time() // 15)
+    # Keep default scanner requests cached; the selected chart may request 5-second freshness.
+    bucket = int(time.time() // max(5, refresh_seconds))
     return _get_intraday_cached(ticker.upper(), period, interval, prepost, bucket).copy()
 
 
-def get_analysis_data(ticker: str, interval: str = "5m", prepost: bool = True) -> pd.DataFrame:
+def get_analysis_data(ticker: str, interval: str = "5m", prepost: bool = True, refresh_seconds: int = 15) -> pd.DataFrame:
     """Return live candles plus enough free Yahoo history for time-adjusted RVOL.
 
     Yahoo limits one-minute history, so 1m/3m use five days. Higher intervals use
@@ -41,7 +40,7 @@ def get_analysis_data(ticker: str, interval: str = "5m", prepost: bool = True) -
     history_period = "5d" if interval in {"1m", "3m"} else "1mo"
     history_bucket = int(time.time() // 300)
     history = _get_intraday_cached(ticker, history_period, interval, prepost, history_bucket).copy()
-    current = get_intraday_data(ticker, period="1d", interval=interval, prepost=prepost)
+    current = get_intraday_data(ticker, period="1d", interval=interval, prepost=prepost, refresh_seconds=refresh_seconds)
     if history.empty:
         return current
     if current.empty:
