@@ -200,3 +200,15 @@ class OptionSizingTests(unittest.TestCase):
         risk["locked"]=True
         self.assertEqual(option_risk_preview(risk,{},.01,20,30)["max_contracts"],0)
         self.assertIsNone(option_risk_preview(risk,{},0,20,30)["max_contracts"])
+
+
+class ChartPlanningTests(unittest.TestCase):
+    def test_plan_only_when_qualified(self):
+        from risk_engine import chart_plan_levels
+        decision={"execution_action":"CALL","risk":{"locked":False},"expected":{"entry":100,"invalidation":99,"target":102}}
+        self.assertEqual([r["kind"] for r in chart_plan_levels(decision,{"delayed":False})],["entry","stop","target"])
+        self.assertEqual(chart_plan_levels(decision,{"delayed":True}),[])
+        decision["execution_action"]="WAIT"
+        self.assertEqual(chart_plan_levels(decision,{"delayed":False}),[])
+        decision["execution_action"]="PUT"
+        self.assertEqual(chart_plan_levels(decision,{"delayed":False}),[])

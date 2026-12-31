@@ -5,6 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from data_provider import to_chart_timestamp
+from indicators import pattern_trigger_bounds
 
 CHART_HTML = """
 <div class="live-chart-shell">
@@ -15,6 +16,7 @@ CHART_HTML = """
       <button class="indicator-chip active" data-indicator="ema20" title="EMA 20: slower exponential average showing the intraday trend"><i style="background:#ffb547"></i>EMA 20</button>
       <button class="indicator-chip active" data-indicator="vwap" title="VWAP: volume-weighted average price used as an intraday fair-value benchmark"><i style="background:#a778ff"></i>VWAP</button>
       <button class="indicator-chip active" data-indicator="volume" title="Volume: shares traded during each candle"><i style="background:#7189a6"></i>VOL</button>
+      <button class="plan-toggle active" title="Show or hide automatically qualifying setup lines and current pattern range">LEVELS</button>
       <span class="level-key" title="Green S is support; red R is resistance"><i class="support-dot"></i>S / <i class="resistance-dot"></i>R</span>
       <button class="auto-fit active" title="Fit prices to your current zoom without moving the time window">AUTO FIT</button>
       <button class="reset-chart" title="Restore the full chart view without changing indicators">↺ RESET VIEW</button>
@@ -22,15 +24,16 @@ CHART_HTML = """
     </div>
   </div>
   <div class="chart-host"></div>
+  <div class="chart-plan-note"></div>
   <div class="chart-error"></div>
 </div>
 """
 
 CHART_CSS = """
 .live-chart-shell{height:500px;position:relative;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:9px;background:#fff;overflow:hidden;font-family:Inter,Segoe UI,sans-serif}
-.chart-head{height:29px;box-sizing:border-box;padding:5px 8px;color:#243247;font-size:10px;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;position:absolute;z-index:4;left:0;right:0;top:0;background:linear-gradient(#fff 72%,rgba(255,255,255,.2));pointer-events:none}.chart-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}.indicator-chip,.auto-fit,.reset-chart{height:20px;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:4px;background:#fff;color:#53647a;font:700 8px Inter,Segoe UI,sans-serif;padding:2px 5px;cursor:pointer}.indicator-chip{opacity:.45}.indicator-chip.active{opacity:1;background:#f5f8fb}.indicator-chip i,.level-key i{display:inline-block;width:7px;height:2px;margin-right:3px;vertical-align:middle}.indicator-chip:hover,.auto-fit:hover,.reset-chart:hover{border-color:#35aee8;background:#eaf7fd}.auto-fit{color:#607086}.auto-fit.active{color:#0877b5;border-color:#8dcceb;background:#eaf7fd}.reset-chart{color:#0877b5}.auto-fit,.reset-chart{font-size:10px;min-width:58px;white-space:nowrap}.level-key{font-size:8px;font-weight:800;color:#607086;padding:0 2px}.support-dot{background:#25d695}.resistance-dot{background:#ff5c72}.chart-status{color:#138b62;font-size:8px;font-weight:800;margin-left:2px}.chart-host{position:absolute;inset:0}.chart-error{display:none;position:absolute;left:10px;bottom:7px;color:#d93f56;font-size:9px;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
+.chart-head{height:29px;box-sizing:border-box;padding:5px 8px;color:#243247;font-size:10px;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;position:absolute;z-index:4;left:0;right:0;top:0;background:linear-gradient(#fff 72%,rgba(255,255,255,.2));pointer-events:none}.chart-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}.indicator-chip,.auto-fit,.reset-chart,.plan-toggle{height:20px;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:4px;background:#fff;color:#53647a;font:700 8px Inter,Segoe UI,sans-serif;padding:2px 5px;cursor:pointer}.indicator-chip{opacity:.45}.indicator-chip.active{opacity:1;background:#f5f8fb}.indicator-chip i,.level-key i{display:inline-block;width:7px;height:2px;margin-right:3px;vertical-align:middle}.indicator-chip:hover,.auto-fit:hover,.reset-chart:hover{border-color:#35aee8;background:#eaf7fd}.auto-fit{color:#607086}.auto-fit.active,.plan-toggle.active{color:#0877b5;border-color:#8dcceb;background:#eaf7fd}.reset-chart{color:#0877b5}.plan-toggle{color:#64748b;white-space:nowrap}.auto-fit,.reset-chart{font-size:10px;min-width:58px;white-space:nowrap}.level-key{font-size:8px;font-weight:800;color:#607086;padding:0 2px}.support-dot{background:#25d695}.resistance-dot{background:#ff5c72}.chart-status{color:#138b62;font-size:8px;font-weight:800;margin-left:2px}.chart-host{position:absolute;inset:0}.chart-plan-note{position:absolute;z-index:3;left:8px;bottom:28px;color:#25364a;background:rgba(255,255,255,.91);border:1px solid #dce5ed;border-radius:4px;padding:3px 6px;font-size:9px;pointer-events:none;max-width:90%}.chart-error{display:none;position:absolute;left:10px;bottom:7px;color:#d93f56;font-size:9px;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
 .session-layer{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}.session-band{position:absolute;top:29px;bottom:23px;border-left:1px solid;border-right:1px solid;box-sizing:border-box}.session-band.premarket{background:rgba(245,158,11,.11);border-color:rgba(194,113,0,.25)}.session-band.afterhours{background:rgba(37,99,235,.10);border-color:rgba(37,99,235,.22)}.session-tag{position:absolute;top:3px;left:4px;font-size:7px;font-weight:900;letter-spacing:.6px}.premarket .session-tag{color:#9a5a00}.afterhours .session-tag{color:#2456b8}.chart-error{z-index:5}
-@media(max-width:600px){.chart-head{height:54px;display:block;padding:4px 5px}.chart-symbol{display:block;height:16px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-tools{gap:2px;width:100%;justify-content:space-between}.indicator-chip,.auto-fit,.reset-chart{height:22px;font-size:7px;padding:2px 3px}.auto-fit,.reset-chart{height:28px;font-size:8px;min-width:50px}.chart-status,.level-key{display:none}.session-band{top:54px}.chart-error{left:5px;right:5px;font-size:8px}}
+@media(max-width:600px){.chart-head{height:54px;display:block;padding:4px 5px}.chart-symbol{display:block;height:16px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-tools{gap:2px;width:100%;justify-content:space-between}.indicator-chip,.auto-fit,.reset-chart,.plan-toggle{height:22px;font-size:7px;padding:2px 3px}.auto-fit,.reset-chart{height:28px;font-size:8px;min-width:50px}.chart-status,.level-key{display:none}.session-band{top:54px}.chart-error{left:5px;right:5px;font-size:8px}}
 """
 
 CHART_JS = """
@@ -82,7 +85,7 @@ export default async function(component) {
     const resistanceLine = candles.createPriceLine({price:data.resistance,color:'#ff5c72',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'R'});
     const supportLine = candles.createPriceLine({price:data.support,color:'#25d695',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'S'});
     const sessionLayer = document.createElement('div'); sessionLayer.className = 'session-layer'; host.appendChild(sessionLayer);
-    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true };
+    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true,showPlan:true,planLines:[],planData:[],patternData:[],dataDelayed:true };
     parentElement.__apexChart = state;
     const drawSessionBands = () => {
       state.sessionLayer.innerHTML = '';
@@ -98,12 +101,38 @@ export default async function(component) {
       }
     };
     state.drawSessionBands = drawSessionBands;
+    state.renderPlanLines = () => {
+      for (const line of state.planLines) state.candles.removePriceLine(line);
+      state.planLines = [];
+      const note = parentElement.querySelector('.chart-plan-note');
+      if (!state.showPlan) { note.style.display='none'; return; }
+      const plan = state.planData || [], pattern = state.patternData || [];
+      const used = new Set();
+      for (const level of [...plan,...pattern]) {
+        if (!Number.isFinite(level.price) || level.price <= 0 || used.has(level.price.toFixed(2))) continue;
+        used.add(level.price.toFixed(2));
+        const line = state.candles.createPriceLine({price:level.price, color:level.color,
+          lineWidth:level.kind==='entry'?2:1, lineStyle:level.kind==='entry'?LC.LineStyle.Solid:LC.LineStyle.Dashed,
+          axisLabelVisible:true,title:level.title});
+        state.planLines.push(line);
+      }
+      if (plan.length) note.textContent='Conditional stock plan • review option spread/quote separately';
+      else if (state.dataDelayed) note.textContent='Historical/stale feed • no qualifying live setup';
+      else note.textContent='No qualifying setup • pattern boundaries only';
+      note.style.display='block';
+    };
+    parentElement.querySelector('.plan-toggle').onclick = () => {
+      state.showPlan = !state.showPlan;
+      parentElement.querySelector('.plan-toggle').classList.toggle('active',state.showPlan);
+      state.renderPlanLines();
+    };
     state.applyDataset = (dataset, fitView=true) => {
       state.interval = dataset.interval;
       state.currentCandles = dataset.candles;
       state.candles.setData(dataset.candles); state.candles.setMarkers(dataset.markers || []); state.ema9.setData(dataset.ema9); state.ema20.setData(dataset.ema20);
       state.vwap.setData(dataset.vwap); state.volume.setData(dataset.volume);
       state.resistanceLine.applyOptions({price:dataset.resistance}); state.supportLine.applyOptions({price:dataset.support});
+      state.planData=dataset.plan_levels || []; state.patternData=dataset.pattern_levels || []; state.dataDelayed=dataset.data_delayed ?? true; state.renderPlanLines();
       state.sessionRanges = dataset.sessions || []; state.lastTime = Number(dataset.candles.at(-1)?.time);
       symbolLabel.textContent = `${state.ticker} · ${state.interval.toUpperCase()} · EXTENDED HOURS`;
       symbolLabel.textContent = `${state.ticker} - ${state.interval.toUpperCase()} - ${dataset.session_label}`;
@@ -214,7 +243,7 @@ def _series(data: pd.DataFrame, column: str, interval_seconds: int) -> list[dict
 
 
 def render_live_chart(data: pd.DataFrame, ticker: str, support: float, resistance: float,
-                      interval: str = "5m", focus_time: int | None = None, patterns: list[dict] | None = None) -> None:
+                      interval: str = "5m", focus_time: int | None = None, patterns: list[dict] | None = None, plan_levels: list[dict] | None = None, data_delayed: bool = True) -> None:
     interval_seconds = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800}[interval]
     volume_cap = max(1.0, float(data["Volume"].quantile(.95))) if not data.empty else 1.0
     candles, volumes = {}, {}
@@ -252,9 +281,17 @@ def render_live_chart(data: pd.DataFrame, ticker: str, support: float, resistanc
             "shape": "circle", "color": "#087d57" if bias == "Bullish" else "#bf3348" if bias == "Bearish" else "#9a6500",
             "text": f'{pattern["name"]} · {pattern.get("status", "WATCH")}'}
     markers = sorted(marker_by_time.values(), key=lambda row: row["time"])
+    pattern_levels = []
+    detected = [p for p in (patterns or []) if p.get("detected") and p.get("detected_at") is not None]
+    if detected:
+        best=max(detected,key=lambda r:(rank.get(r.get("status"),0),r.get("confidence",0)))
+        high,low=pattern_trigger_bounds(data,best["name"],best["detected_at"])
+        if high>low:
+            pattern_levels=[{"kind":"pattern","price":high,"color":"#a36d11","title":"P HIGH"},
+                            {"kind":"pattern","price":low,"color":"#a36d11","title":"P LOW"}]
     _live_chart(key="persistent-price-chart-v2", height=500, data={"ticker": ticker, "candles": list(candles.values()),
         "interval": interval, "interval_seconds": interval_seconds, "focus_time": focus_time,
         "session_label": session_label,
         "ema9": _series(data, "EMA9", interval_seconds), "ema20": _series(data, "EMA20", interval_seconds),
         "vwap": _series(data, "VWAP", interval_seconds), "volume": list(volumes.values()),
-        "support": support, "resistance": resistance, "sessions": sessions, "markers": markers})
+        "support": support, "resistance": resistance, "sessions": sessions, "markers": markers, "plan_levels": plan_levels or [], "pattern_levels": pattern_levels, "data_delayed": data_delayed})

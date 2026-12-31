@@ -824,6 +824,22 @@ def build_conservative_decision(ticker: str, data: pd.DataFrame, interval: str,
     }
 
 
+def chart_plan_levels(decision: dict, data_quality: dict) -> list[dict]:
+    """Only display conditional technical planning lines for a qualifying setup."""
+    direction=decision.get("execution_action")
+    if direction not in {"CALL","PUT"} or data_quality.get("delayed",True) or decision.get("risk",{}).get("locked",True):
+        return []
+    expected=decision.get("expected",{})
+    entry,stop,target=(_finite(expected.get(k),float("nan")) for k in ("entry","invalidation","target"))
+    if not all(np.isfinite(x) and x>0 for x in (entry,stop,target)):
+        return []
+    if not (stop<entry<target if direction=="CALL" else target<entry<stop):
+        return []
+    return [{"kind":"entry","price":entry,"title":f"{direction} PLAN", "color":"#0877b5"},
+            {"kind":"stop","price":stop,"title":"INVALIDATION","color":"#c43b4e"},
+            {"kind":"target","price":target,"title":"TARGET","color":"#158052"}]
+
+
 def historical_pattern_stats(data: pd.DataFrame, pattern_name: str, interval: str,
                              horizon: int = 3, min_sample: int = 20) -> dict[str, Any]:
     """Measure observed post-pattern behavior without inventing probabilities."""

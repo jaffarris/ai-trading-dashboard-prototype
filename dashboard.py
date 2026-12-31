@@ -20,7 +20,7 @@ from scanner import WATCHLIST, scan_watchlist
 from risk_engine import (
     SECTOR_ETFS, analyze_levels, analyze_market_context, analyze_trend, analyze_volume,
     build_conservative_decision, build_risk_alerts, classify_move_strength,
-    historical_pattern_stats, option_risk_preview,
+    historical_pattern_stats, option_risk_preview, chart_plan_levels,
 )
 from trade_coach import (POSITION_TYPES, chart_snapshot_svg, coach_response,
                          profit_target_scenarios)
@@ -382,13 +382,6 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     support,resistance=levels["support"],levels["resistance"]
     patterns=detect_candlestick_statuses(data)
     quick_slot=st.empty()
-    if section == "Chart":
-        with st.container(key="chart_first_workspace"):
-            chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
-            with chart_col:
-                render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns)
-            with watchlist_col:
-                st.caption("Watchlist • updates after chart")
     refs={"Session open":float(data["Open"].iloc[0]),"Previous candle close":float(data["Close"].iloc[-2]) if len(data)>1 else latest,"Recent swing high":float(data["High"].tail(20).max()),"VWAP":float(last["VWAP"])}
     move_pct=percentage_move(latest,refs[reference_choice]); pullback_pct=percentage_move(latest,float(data["High"].tail(20).max())); session_move=percentage_move(latest,float(data["Open"].iloc[0]))
     def benchmark(symbol):
@@ -404,6 +397,13 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     market=analyze_market_context(data,spy,qqq,sector,sector_symbol)
     risk_settings={key:st.session_state.get(key,value) for key,value in RISK_DEFAULTS.items()}
     decision=build_conservative_decision(ticker,data,interval,market,trend,volume,levels,data_quality,risk_settings=risk_settings)
+    if section == "Chart":
+        with st.container(key="chart_first_workspace"):
+            chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
+            with chart_col:
+                render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns, plan_levels=chart_plan_levels(decision,data_quality), data_delayed=data_quality.get("delayed",True))
+            with watchlist_col:
+                st.caption("Watchlist • cached one minute")
     alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold) if section == "Analysis" else []
     expected=decision["expected"]
     prior_close=float(data["Close"].iloc[-2]) if len(data)>1 else latest
