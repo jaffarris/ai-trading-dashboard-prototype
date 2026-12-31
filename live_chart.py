@@ -60,8 +60,8 @@ export default async function(component) {
       crosshair: { mode: LC.CrosshairMode.Normal },
       rightPriceScale: { borderColor: '#ccd5e1', scaleMargins: { top: .10, bottom: .22 } },
       timeScale: { borderColor: '#ccd5e1', timeVisible: true, secondsVisible: false, rightOffset: 3 },
-      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
-      handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+      handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+      handleScale: { axisPressedMouseMove: {time:true,price:true}, axisDoubleClickReset:{time:true,price:true}, mouseWheel: true, pinch: true },
     });
     const candles = chart.addCandlestickSeries({
       upColor:'#25d695',downColor:'#ff5c72',borderVisible:false,wickUpColor:'#25d695',wickDownColor:'#ff5c72',
@@ -88,15 +88,18 @@ export default async function(component) {
     const supportLine = candles.createPriceLine({price:data.support,color:'#25d695',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'S'});
     const sessionLayer = document.createElement('div'); sessionLayer.className = 'session-layer'; host.appendChild(sessionLayer);
     const planLayer = document.createElement('div'); planLayer.className='plan-layer'; host.appendChild(planLayer);
-    // Keep two-finger gestures inside the chart; don't feed browser page zoom.
-    // Native Lightweight Charts pinch handlers still receive the events.
-    for (const eventName of ['touchstart','touchmove']) {
-      host.addEventListener(eventName, event => {
-        if (event.touches?.length > 1 && event.cancelable) event.preventDefault();
-      }, {passive:false, capture:true});
-    }
-    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true,showPlan:true,planLines:[],planData:[],patternData:[],dataDelayed:true,planLayer,showDemo:false,patternMarkers:[],swingMarkers:[] };
+    // touch-action:none keeps the browser from scaling the page. Let the chart's
+    // native touch handlers manage BOTH price-axis drag and two-finger time zoom.
+    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true,showPlan:true,planLines:[],planData:[],patternData:[],dataDelayed:true,planLayer,showDemo:false,patternMarkers:[],swingMarkers:[],touching:false };
     parentElement.__apexChart = state;
+    // Defer full refresh while fingers are manipulating the chart, preserving the
+    // gesture rather than applying a new series dataset mid-drag.
+    host.addEventListener('touchstart',()=>{state.touching=true;},{passive:true});
+    host.addEventListener('touchend',event=>{state.touching=event.touches.length>0;},{passive:true});
+    host.addEventListener('touchcancel',()=>{state.touching=false;},{passive:true});
+    host.addEventListener('touchmove',()=>{if(state.drawRiskBox)requestAnimationFrame(state.drawRiskBox);},{passive:true});
+    host.addEventListener('pointermove',event=>{if(event.buttons&&state.drawRiskBox)requestAnimationFrame(state.drawRiskBox);},{passive:true});
+
     const drawSessionBands = () => {
       state.sessionLayer.innerHTML = '';
       for (const range of state.sessionRanges) {
@@ -225,6 +228,8 @@ export default async function(component) {
     parentElement.querySelector('.reset-chart').onclick = state.resetView;
     parentElement.querySelector('.auto-fit').onclick = state.forceAutoFit;
   }
+
+  if (state.touching && state.ticker===data.ticker && state.dashboardInterval===data.interval) return;
 
   if (state.ticker !== data.ticker || state.dashboardInterval !== data.interval) {
     state.ticker = data.ticker;
