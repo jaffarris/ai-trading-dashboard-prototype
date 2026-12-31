@@ -10,6 +10,8 @@ import streamlit as st
 from data_provider import get_analysis_data, get_intraday_data, to_chart_timestamp
 from live_chart import render_live_chart
 from live_proxy import ensure_live_proxy
+from economic_calendar import snapshot as calendar_snapshot, calendar_context, SOURCE as FOREX_FACTORY
+from stock_news import headline_snapshot
 from pattern_guide import GUIDES, snapshot_svg, guide_html, market_snapshot_svg
 from indicators import (PATTERN_CATALOG, assess_data_quality, build_alerts, build_decision_card,
     build_price_movement_analysis, build_trade_analysis,
@@ -249,10 +251,12 @@ st.session_state.setdefault("coach_positions", {})
 st.session_state.setdefault("coach_messages", {})
 st.session_state.setdefault("ticker_select", load_last_ticker())
 st.session_state.setdefault("interval_select", "5m")
+st.session_state.setdefault("trade_budget",0.0)
 requested_symbol = st.query_params.get("symbol")
 requested_interval = st.query_params.get("interval")
 requested_focus = st.query_params.get("focus")
 if requested_symbol in WATCHLIST:
+    if requested_symbol!=st.session_state["ticker_select"]: st.session_state["option_ask"]=0.0
     st.session_state["ticker_select"] = requested_symbol
     st.session_state["chart_focus"] = None
     save_last_ticker(requested_symbol)
@@ -285,37 +289,27 @@ for risk_key, risk_value in RISK_DEFAULTS.items():
 
 header_interval = st.session_state.get("interval_select", "5m").upper()
 st.markdown(f'<div class="terminal-head"><div class="brand"><b>▲ APEX</b>FLOW <span style="color:#607086;font-size:11px">AI TRADING TERMINAL</span></div><div class="status"><span class="live">● LIVE</span> &nbsp; {header_interval} DATA &nbsp; | &nbsp; {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET}</div></div>', unsafe_allow_html=True)
-section = st.radio("Workspace", ["Chart", "Patterns", "Analysis", "Risk & Journal"], horizontal=True,
-    key="workspace_section", label_visibility="collapsed")
+if st.session_state.get("workspace_section") not in {"Chart","More tools"}:
+    st.session_state["workspace_section"]="Chart"
+workspace=st.radio("Workspace",["Chart","More tools"],horizontal=True,key="workspace_section",label_visibility="collapsed")
+section="Chart"
+if workspace=="More tools":
+    section=st.selectbox("What would you like to view?",["Trade budget","Market news","Pattern guide","Detailed analysis","Trade journal"],key="more_tools_section")
+    section={"Trade budget":"Risk & Journal","Market news":"News & Catalysts","Pattern guide":"Patterns","Detailed analysis":"Analysis","Trade journal":"Journal"}[section]
 with st.container(key="terminal_controls"):
-    c1,c2,c3,c4,c5,c6,c7=st.columns([1.0,.55,1.18,1.55,.62,.52,.62],gap="small")
-    with c1: ticker=st.selectbox("SYMBOL",WATCHLIST,key="ticker_select",on_change=ticker_changed,label_visibility="collapsed")
-    with c2: interval=st.selectbox("INTERVAL",["1m","3m","5m","15m","30m"],key="interval_select",on_change=clear_chart_focus,label_visibility="collapsed")
-    with c3: reference_choice=st.selectbox("REFERENCE",["Session open","Previous candle close","Recent swing high","VWAP"],label_visibility="collapsed")
-    with c4: custom_threshold=st.slider("MOVE ALERT THRESHOLD (%)",.10,3.00,.50,.05,format="Alert ≥ %.2f%%",help="Creates an alert when the absolute price move reaches this percentage from the selected reference.",label_visibility="collapsed")
-    with c5: coach_open=st.button("AI COACH",icon=":material/smart_toy:",width="stretch")
-    with c6:
-        with st.popover("RISK", width="stretch"):
-            st.caption("Illustrative inputs — set your actual account value and limits each visit. No actual order is placed.")
-            st.number_input("Account size ($)", min_value=1.0, step=25.0, key="account_size")
-            st.number_input("Maximum risk per trade (%)", min_value=.1, max_value=5.0, step=.1, key="max_risk_pct")
-            st.number_input("Daily loss limit (%)", min_value=.1, max_value=10.0, step=.1, key="daily_loss_limit_pct")
-            st.number_input("Daily profit lock (%)", min_value=.1, max_value=20.0, step=.1, key="daily_profit_lock_pct")
-            st.number_input("Maximum trades per day", min_value=1, max_value=20, step=1, key="max_trades")
-            st.number_input("Stop after consecutive losses", min_value=1, max_value=10, step=1, key="stop_after_losses")
-            st.number_input("Today's P/L ($)", step=1.0, key="daily_pnl")
-            st.number_input("Trades today", min_value=0, max_value=100, step=1, key="trades_today")
-            st.number_input("Consecutive losses", min_value=0, max_value=20, step=1, key="consecutive_losses")
-            st.markdown("**Option quote • manual scenario**")
-            st.number_input("Current option ask per share ($; 0 = unknown)", min_value=0.0,step=.01,format="%.2f",key="option_ask")
-            st.number_input("Estimated round-trip fee per contract ($)",min_value=0.0,step=.01,key="option_fee")
-            st.number_input("Hypothetical premium stop (%)", min_value=1.0,max_value=100.0,step=1.0,key="option_stop_pct")
-            st.number_input("Hypothetical premium target (%)", min_value=1.0,max_value=500.0,step=1.0,key="option_target_pct")
-            st.number_input("Manual support (0 = auto)", min_value=0.0, step=.01, key="manual_support")
-            st.number_input("Manual resistance (0 = auto)", min_value=0.0, step=.01, key="manual_resistance")
-    with c7:
-        if st.button("↻ REFRESH",width="stretch"): st.rerun()
-if coach_open: show_trade_coach(ticker,interval)
+    c1,c2,c3,c4=st.columns([1,.7,.9,.6],gap="small")
+    with c1: ticker=st.selectbox("Stock",WATCHLIST,key="ticker_select",on_change=ticker_changed)
+    with c2: interval=st.selectbox("Candle length",["1m","3m","5m","15m","30m"],key="interval_select",on_change=clear_chart_focus)
+    with c3: st.number_input("Trade budget ($)",min_value=0.0,step=5.0,key="trade_budget",help="Maximum full premium plus fees you are willing to spend; 0 means not entered. A live options quote is required to verify affordability.")
+    with c4:
+        st.caption("Update chart")
+        if st.button("↻ Refresh",width="stretch"): st.rerun()
+reference_choice="Session open";custom_threshold=.50
+if section=="Analysis":
+    with st.expander("Optional advanced indicator settings"):
+        reference_choice=st.selectbox("Compare price with",["Session open","Previous candle close","Recent swing high","VWAP"],help="Changes the basis for the percentage move; not the entry trigger.")
+        custom_threshold=st.slider("Price movement alert (%)",.10,3.00,.50,.05,help="An alert highlights a price change from that reference, not an instruction to trade.")
+    if st.button("Explain this setup",icon=":material/smart_toy:"): show_trade_coach(ticker,interval)
 
 st.markdown("""
 <style>
@@ -336,6 +330,7 @@ st.markdown("""
   .st-key-chart_first_workspace .scanner-table td{font-size:10px!important}
 }
 
+.simple-decision{display:grid;grid-template-columns:1.05fr 1fr 1.4fr;background:#fff;border:1px solid #ccd5e1;border-radius:10px;overflow:hidden;line-height:1.35;font-size:13px;color:#132033;margin:4px 0 8px}.simple-decision>div:not(.decision-warning){padding:11px 12px;border-right:1px solid #dce5ed}.simple-decision .decision-action{font-size:20px;margin:3px 0}.simple-decision .decision-warning{grid-column:1/-1}.simple-decision .quick-lead{background:#f6f9fb}.simple-decision .micro{font-size:11px}@media(max-width:768px){.simple-decision{grid-template-columns:1fr 1fr}.simple-decision .quick-lead{grid-column:1/-1}.simple-decision>div:not(.decision-warning){border-bottom:1px solid #e3e8ef}}
 .quick-decision{display:grid;grid-template-columns:1.2fr 1fr .9fr 1.5fr 1.5fr;border:1px solid #ccd5e1;border-radius:9px;background:#fff;overflow:hidden;margin:2px 0 7px;font-size:12px;color:#132033;line-height:1.3}.quick-decision>div:not(.decision-warning):not(.conflict-warning){padding:9px 10px;border-right:1px solid #e3e8ef;min-width:0}.quick-decision .quick-lead{background:#f7f9fc}.quick-decision .decision-action{font-size:17px;margin:3px 0}.quick-decision .decision-warning,.quick-decision .conflict-warning{grid-column:1/-1}.quick-decision .micro{font-size:10px;line-height:1.35}.quick-decision .decision-label{margin-bottom:4px}.st-key-workspace_section [role="radiogroup"]{gap:5px;flex-wrap:wrap}.st-key-workspace_section [role="radiogroup"] label{border:1px solid #ccd5e1;border-radius:6px;padding:6px 10px;background:#fff}.st-key-workspace_section [role="radiogroup"] label:has(input:checked){background:#dceefb;border-color:#269bd8;font-weight:800}
 @media(max-width:768px){.quick-decision{grid-template-columns:1fr 1fr}.quick-decision .quick-lead,.quick-decision .quick-size{grid-column:1/-1}.quick-decision>div:not(.decision-warning):not(.conflict-warning){border-bottom:1px solid #e3e8ef}.quick-decision>div:nth-child(4){grid-column:1/-1}.st-key-workspace_section [role="radiogroup"] label{padding:5px 6px}}
 
@@ -376,6 +371,8 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         st.error(f"No current-session data returned for {ticker}."); return
     last=data.iloc[-1]; latest=float(last["Close"])
     data_quality=assess_data_quality(data,interval)
+    macro=calendar_context(calendar_snapshot())
+    headlines=headline_snapshot(ticker)
     st.caption(f"Source: Yahoo Finance • Last bar started {data_quality.get('bar_time','—')} • {data_quality['label']} • Selected symbol checks every 5 seconds; feed may lag. Scores are heuristic.")
     volume=analyze_volume(data); trend=analyze_trend(data)
     manual_support=st.session_state.get("manual_support") or None
@@ -398,6 +395,9 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     market=analyze_market_context(data,spy,qqq,sector,sector_symbol)
     risk_settings={key:st.session_state.get(key,value) for key,value in RISK_DEFAULTS.items()}
     decision=build_conservative_decision(ticker,data,interval,market,trend,volume,levels,data_quality,risk_settings=risk_settings)
+    if macro['active'] and decision['execution_action'] in {'CALL','PUT'}:
+        decision['execution_action']='WAIT'; decision['action']='WAIT — RED NEWS WINDOW'; decision['signal']='WAIT'; decision['main_risk']='High-impact U.S. economic release within 15 minutes.'
+
     alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold) if section == "Analysis" else []
     expected=decision["expected"]
     prior_close=float(data["Close"].iloc[-2]) if len(data)>1 else latest
@@ -433,27 +433,66 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     conflict_html=''.join(f'<div class="conflict-warning">SIGNAL CONFLICT - {escape(message)}</div>' for message in decision.get("conflicts",[]))
     if data_quality.get("warning"):
         warning_html=f'<div class="decision-warning">DATA WARNING - {escape(data_quality["warning"])}</div>'
-    # One readable decision panel above the chart. Detailed scores remain in Analysis.
-    pattern=decision.get("pattern",{})
-    status=pattern.get("status","NONE")
-    pattern_display=f'{pattern.get("name","No clear pattern")} · {status} · {pattern.get("bias","Neutral")}'
+    if macro['active']:
+        labels='; '.join(f"{e['title']} {e['time']:%I:%M %p ET}" for e in macro['active'])
+        warning_html+=f'<div class="decision-warning" style="background:#ffeaec;color:#9c2937">RED NEWS WINDOW · {escape(labels)} · Wait for volatility and spreads to settle.</div>'
+    elif macro['state']=='ready' and macro['next']:
+        event=macro['next']
+        warning_html+=f'<div class="decision-warning" style="background:#f4f7fb;color:#42566d">NEXT RED EVENT · {escape(event["title"])} · {event["time"]:%a %b %d %I:%M %p ET} · Forex Factory</div>'
+    elif macro['state']=='ready' and macro['today']:
+        event=macro['today'][-1]
+        warning_html+=f'<div class="decision-warning" style="background:#f4f7fb;color:#42566d">TODAY’S RED EVENT · {escape(event["title"])} · {event["time"]:%I:%M %p ET} · Past scheduled release · Forex Factory</div>'
+    elif macro['state']!='ready':
+        warning_html+='<div class="decision-warning">Economic calendar loading or unavailable · Check Forex Factory directly.</div>'
+    if headlines.get('state')=='ready' and headlines.get('items'):
+        news=headlines['items'][0]
+        headline_html=f'<div class="decision-warning" style="background:#f2f6fa;color:#26364a">{escape(ticker)} NEWS TO CHECK · <a target="_blank" rel="noopener noreferrer" href="{escape(news["url"])}">{escape(news["title"])}</a> · {escape(news["source"])} · {news["time"]:%I:%M %p ET} · Headline only</div>'
+    elif headlines.get('state')=='ready':
+        headline_html=f'<div class="decision-warning" style="background:#f2f6fa;color:#42566d">{escape(ticker)} · No recent catalyst headline found (not proof of no news).</div>'
+    else: headline_html=f'<div class="decision-warning" style="background:#f2f6fa;color:#42566d">{escape(ticker)} news loading or unavailable.</div>'
+    warning_html+=headline_html
+    # Plain-language chart view; full scores, indicators and conflicts are in Analysis.
+    pattern=decision.get("pattern",{}); status=pattern.get("status","NONE"); name=pattern.get("name","No clear pattern")
     review=decision["execution_action"] in {"CALL","PUT"}
-    reason=decision["key_reason"] if review else decision["main_risk"]
+    if data_quality.get("delayed"):
+        headline="DO NOT TRADE"; reason="Market is closed or price data is not current."
+    elif macro['active']:
+        headline="WAIT — BIG NEWS"; reason="A major U.S. report is due or has just been released."
+    elif decision['risk']['locked']:
+        headline="DO NOT TRADE"; reason="You've reached one of your saved account limits."
+    elif review:
+        headline=f"REVIEW {decision['execution_action']} SETUP"; reason="Technical checks line up. Verify the option quote before deciding."
+    else:
+        headline="WAIT — NOT READY"; reason="The setup needs more confirmation."
+        if decision.get('conflicts'): reason="The trend and candles disagree. Wait for a clearer direction."
+        elif expected['risk_reward']<2: reason="Potential reward is too small compared with the risk."
+        elif volume['rvol']<1.2: reason="Trading volume is not strong enough to confirm the move."
+    pattern_explanation={"FORMING":"Still forming; can change before the candle closes.","WATCH":"Not confirmed yet. Watch for a break of its range.","CONFIRMED":"Follow-through candle has closed. Not a guarantee.","COMPLETE":"Formation complete; check trend and volume.","NONE":"No clear pattern yet."}.get(status,"Watch for confirmation.")
+    if name=="Inside Bar": pattern_explanation="Price is trapped inside the previous candle. Wait for a clear breakout." if status!="CONFIRMED" else "Price broke the earlier candle's range on a completed close."
     size=option_risk_preview(decision["risk"],risk_settings,risk_settings["option_ask"],risk_settings["option_stop_pct"],risk_settings["option_target_pct"])
     ask=risk_settings["option_ask"]
-    budget=f'USD {size["budget"]:.2f} full-loss cap'
-    if ask>0:
-        risk_details=f'Max {size["max_contracts"]} contract(s) mathematically · ask ${ask:.2f} · hypothetical stop ${size["stop"]:.2f} / target ${size["target"]:.2f}'
+    if data_quality.get('delayed'): entry_display='Review again during regular market hours.'; exit_display='No active trade plan.'
+    elif review: entry_display=decision['entry_condition'];exit_display=f"Exit if the setup fails: {decision['invalidation']}. Possible target: {decision['first_target']}."
+    else: entry_display='Wait for a confirmed break of support or resistance.';exit_display='No entry or exit plan until the technical checks qualify.'
+    entered_budget=st.session_state.get('trade_budget',0.0)
+    manual_limit=min(entered_budget,size['budget']) if entered_budget>0 and st.session_state.get('risk_configured',False) else entered_budget
+    if entered_budget>0:
+        if ask<=0: budget_display=f'Budget ${manual_limit:.2f}. Live option quotes not connected; check the contract price in your broker.'
+        else:
+            cost=ask*100+risk_settings['option_fee']; affordable=int(manual_limit//cost) if cost>0 else 0
+            budget_display=f'Manual quote: {affordable} contract(s) within ${manual_limit:.2f}. Verify current bid/ask first.'
+    elif not st.session_state.get('risk_configured',False): budget_display='Enter your trade budget above.'
+    elif ask<=0: budget_display=f'Your full-loss limit: ${size["budget"]:.2f}. Enter the option price in Trade budget.'
+    else: budget_display=f'Maximum within your saved limit: {size["max_contracts"]} contract(s). Not an order recommendation.'
+    if section=="Chart":
+        # Keep macro information and a short data warning. Technical conflicts live in Analysis.
+        if data_quality.get('delayed'):
+            warning_html=warning_html.replace(f'DATA WARNING - {escape(data_quality["warning"])}','Market closed or data delayed — historical review only.')
+        st.markdown(f'<div class="simple-decision"><div class="quick-lead"><div class="decision-label">{escape(ticker)} · {escape(interval.upper())}</div><div class="decision-action {action_class}">{escape(headline)}</div><div>{escape(reason)}</div></div>'
+          f'<div><div class="decision-label">What the candle says</div><b>{escape(name)}</b><br>{escape(pattern_explanation)}</div>'
+          f'<div><div class="decision-label">What to do next</div><b>{escape(entry_display)}</b><br><span class="micro">{escape(exit_display)}</span><br><span class="micro">{escape(budget_display)}</span></div>{warning_html}</div>',unsafe_allow_html=True)
     else:
-        risk_details="Enter actual option ask in Risk to calculate a size limit and exit scenarios."
-    action_note="Stock setup only; option spread and liquidity not verified." if review else "Not a qualified entry; size calculation is hypothetical only."
-    st.markdown(
-        f'<div class="quick-decision"><div class="quick-lead"><div class="decision-label">Setup status · {escape(ticker)} {escape(interval.upper())}</div><div class="decision-action {action_class}">{escape(display_action)}</div><div>{escape(reason)}</div></div>'
-        f'<div><div class="decision-label">Candle pattern</div><b>{escape(pattern_display)}</b><br><span class="micro">{escape(trend["label"])} · {escape(volume["quality"])}</span></div>'
-        f'<div><div class="decision-label">Setup quality</div><b>{decision["trade_score"]}/100 · Grade {escape(decision["grade"])}</b><br><span class="micro">R/R {expected["risk_reward"]:.1f}:1 · readiness {decision["trade_readiness"]}/100 (not odds)</span></div>'
-        f'<div><div class="decision-label">Underlying entry / exits</div><b>{escape(decision["entry_condition"])}</b><br><span class="micro">Invalidation: {escape(decision["invalidation"])} · Target: {escape(decision["first_target"])}</span></div>'
-        f'<div class="quick-size"><div class="decision-label">Option sizing • manual risk inputs</div><b>{escape(budget)}</b><br><span class="micro">{escape(risk_details)} {escape(action_note)}</span></div>'
-        f'{warning_html}{conflict_html}</div>',unsafe_allow_html=True)
+        st.markdown(f'<div class="quick-decision"><div class="quick-lead"><div class="decision-label">Setup</div><div class="decision-action {action_class}">{escape(display_action)}</div>{escape(decision["main_risk"])}</div><div><div class="decision-label">Pattern</div>{escape(name)} · {escape(status)} · {escape(pattern.get("bias","Neutral"))}</div><div><div class="decision-label">Score</div>{decision["trade_score"]}/100 · R/R {expected["risk_reward"]:.1f}:1</div><div><div class="decision-label">Entry</div>{escape(decision["entry_condition"])}</div><div><div class="decision-label">Exit</div>{escape(decision["invalidation"])} · {escape(decision["first_target"])}</div>{warning_html}{conflict_html}</div>',unsafe_allow_html=True)
     if section == "Chart":
         with st.container(key="chart_first_workspace"):
             chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
@@ -461,7 +500,6 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
                 render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns, plan_levels=chart_plan_levels(decision,data_quality), data_delayed=data_quality.get("delayed",True))
             with watchlist_col:
                 st.caption("Watchlist • cached one minute")
-    best_slot=st.empty()
     pattern_name=decision.get("pattern",{}).get("name","No clear pattern"); pattern_bias=decision.get("pattern",{}).get("bias","Neutral")
     if decision.get("pattern",{}).get("status")=="FORMING": pattern_name=f"Forming {pattern_name}"
     tiles=[metric("Last bar price",f"${latest:,.2f}",ticker,"cyan"),metric("Move %",f"{move_pct:+.2f}%",f"{move_class['label']} · {move_class['score']}%",tone(move_pct)),metric("Pullback %",f"{pullback_pct:+.2f}%","20-bar high",tone(pullback_pct)),metric("Stock Score",f"{decision['stock_score']}/100","Is the stock good?","up" if decision["stock_score"]>=75 else "down" if decision["stock_score"]<50 else "neutral"),metric("Trade Score",f"{decision['trade_score']}/100","Is the setup good?","up" if decision["trade_score"]>=75 else "down" if decision["trade_score"]<50 else "neutral"),metric("Readiness",f"{decision['trade_readiness']}%",decision["readiness_label"],"up" if decision["trade_readiness"]>=75 else "down" if decision["trade_readiness"]<50 else "neutral"),metric("RVOL-TOD",f"{rvol:.2f}×" if rvol else "N/A",f"{volume['quality']} · {decision['components']['Volume Intelligence']}/100","up" if 2<=rvol<=4 else "down" if rvol<.7 else "neutral"),metric("Market",direction,f"Alignment {decision['components']['Market Alignment']}/100","up" if direction=="BULLISH" else "down" if direction=="BEARISH" else "neutral"),metric("Setup Quality",decision["classification"],f"Grade {decision['grade']} · RR {expected['risk_reward']:.1f}:1","cyan"),metric("Candlestick",pattern_name,pattern_bias,"up" if pattern_bias=="Bullish" else "down" if pattern_bias=="Bearish" else "neutral")]
@@ -515,6 +553,8 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
 
     scanner_df=scan_watchlist()
     eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df.get("Data valid",pd.Series(False,index=scanner_df.index)).fillna(False)] if not scanner_df.empty else scanner_df
+    if macro["active"]:
+        eligible_setups=eligible_setups.iloc[0:0]
     if not eligible_setups.empty:
         best=eligible_setups.iloc[0]
         best_html=(f'<div class="best-setup"><div class="best-cell best-title"><span>Today\'s best setup</span><b>{escape(str(best["Ticker"]))} · {escape(str(best["Signal"]))}</b></div>'
@@ -525,9 +565,12 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
                    f'<div class="best-cell"><span>Risk reward</span><b>{float(best["Risk Reward"]):.1f}:1 · chain required</b></div></div>')
     else:
         best_html='<div class="best-setup"><div class="best-cell best-title"><span>Today\'s best setup</span><b>NO READY HIGH-QUALITY SETUP</b></div><div class="best-cell" style="grid-column:span 5"><span>Action</span><b>Protect capital · require trade score and readiness of at least 75</b></div></div>'
-    best_slot.markdown(best_html,unsafe_allow_html=True)
-
+    if macro["active"]:
+        best_html='<div class="best-setup"><div class="best-cell best-title"><span>Watchlist</span><b>HIGH-IMPACT NEWS WINDOW</b></div><div class="best-cell" style="grid-column:span 5"><span>Action</span><b>Wait for the release window to pass; review fresh conditions.</b></div></div>'
     with watchlist_col:
+        if macro["active"]: st.caption("🔴 High-impact news — wait for fresh conditions")
+        elif not eligible_setups.empty: st.caption(f"Strongest technical match: {eligible_setups.iloc[0]['Ticker']} · verify contract price")
+        else: st.caption("No qualifying setup on the watchlist")
         rows=""
         for _,r in scanner_df.iterrows():
             mv=r.get("Move %"); mv_class=tone(mv) if pd.notna(mv) else "neutral"
@@ -540,10 +583,15 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
             quality_short="NT" if quality=="NO TRADE" else quality
             score_pair=f'{int(r.get("Stock Score",0))}·{int(r.get("Trade Score",0))}'
             readiness=f'{int(r.get("Trade Readiness",0))}%'
-            rows+=f'<tr class="{selected}" title="{details}"><td class="ticker"><a href="{href}" target="_self">{symbol}</a></td><td><a href="{href}" target="_self">{price}</a></td><td class="{mv_class}"><a href="{href}" target="_self">{move}</a></td><td><a href="{href}" target="_self">{rvol_text}</a></td><td class="score"><a href="{href}" target="_self">{score_pair}</a></td><td class="score"><a href="{href}" target="_self">{readiness}</a></td><td><a href="{href}" target="_self">{signal}</a></td></tr>'
-            if "CALL" in signal or "PUT" in signal:
-                rows+=f'<tr class="scanner-reasons {selected}"><td colspan="7"><b>TOP 3:</b> {reason_text}</td></tr>'
-        st.markdown(f'<div class="panel scanner-wrap"><div class="panel-title"><span>Live Scanner</span><span>{len(scanner_df)} symbols</span></div><div class="panel-body"><table class="scanner-table"><thead><tr><th>Symbol</th><th>Price</th><th>Move</th><th>RVOL</th><th>S·T</th><th>Ready</th><th>Signal</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
+            label="Review" if "CALL" in signal or "PUT" in signal else "Avoid" if "DO NOT" in signal else "Wait"
+            if macro['active']: label="Wait"
+            elif label=="Review" and entered_budget>0:
+                if symbol==ticker and ask>0:
+                    label="Manual fit" if ask*100+risk_settings['option_fee']<=manual_limit else "Over budget"
+                else: label="Quote needed"
+            rows+=f'<tr class="{selected}" title="{details}"><td class="ticker"><a href="{href}" target="_self">{symbol}</a></td><td><a href="{href}" target="_self">{price}</a></td><td class="{mv_class}"><a href="{href}" target="_self">{move}</a></td><td><a href="{href}" target="_self">{label}</a></td></tr>'
+        st.markdown(f'<div class="panel scanner-wrap"><div class="panel-title"><span>Watchlist</span><span>{len(scanner_df)} stocks</span></div><div class="panel-body"><table class="scanner-table"><thead><tr><th>Stock</th><th>Price</th><th>Move</th><th>Setup</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
+
 
 
 @st.fragment(run_every="5s")
@@ -588,28 +636,69 @@ def render_pattern_workspace(ticker, interval):
     st.caption("Illustration only. Confirm market structure, price location and volume before interpreting a pattern.")
 
 
+@st.fragment(run_every="30s")
+def render_catalysts(ticker):
+    st.subheader(f"{ticker} news to check")
+    news=headline_snapshot(ticker)
+    if news.get('items'):
+        for item in news['items']:
+            st.markdown(f"[{item['title']}]({item['url']}) ({item['source']}, {item['time']:%b %d %I:%M %p ET})")
+    elif news.get('state')=='ready': st.info("No recent selected-symbol catalyst headlines found in the feed.")
+    else: st.info("Selected-symbol headline feed loading or unavailable.")
+    st.caption("Google News headlines only, checked at most every ten minutes; verify the original report. No news direction is assumed from a headline.")
+    st.subheader("News & Catalysts • Forex Factory")
+    st.caption("Red impact = high expected volatility, not guaranteed direction. Only U.S. high-impact releases are shown. Economic-calendar export is checked at most hourly; actual figures and releases can change.")
+    st.link_button("Open Forex Factory live calendar",FOREX_FACTORY)
+    snap=calendar_snapshot(); context=calendar_context(snap)
+    if context['state']!='ready':
+        st.warning("Calendar loading or unavailable. Verify the linked calendar directly before relying on event timing."); return
+    st.caption(f"Calendar last retrieved {snap['fetched_at']:%b %d, %I:%M %p ET}. Times are Eastern and may change.")
+    if context['active']: st.error("RED NEWS WINDOW: avoid interpreting a volatile price spike alone; review fresh spread and candle confirmation after the event.")
+    event=context['next']
+    if event: st.info(f"Next red event: {event['title']} • {event['time']:%a %b %d, %I:%M %p ET}")
+    else: st.info("No further high-impact U.S. events in the current weekly export. Check next week's calendar as it becomes available.")
+    rows=[{"Impact":"🔴 High","Event":e['title'],"Scheduled (ET)":e['time'].strftime('%a %b %d %I:%M %p'),"Forecast":e['forecast'] or '—',"Previous":e['previous'] or '—'} for e in snap['events']]
+    if rows: st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch")
+    st.caption("The weekly export does not include actual results. Use official releases or the live calendar for the latest numbers; no automatic direction prediction is made.")
+
+
 if section in {"Chart","Analysis"}:
     render_live_dashboard(ticker, interval, reference_choice, custom_threshold, st.session_state.get("chart_focus"), section)
 elif section == "Patterns":
     render_pattern_workspace(ticker, interval)
+elif section == "News & Catalysts":
+    render_catalysts(ticker)
 
 if section == "Risk & Journal":
-    with st.expander("Option premium risk • what-if calculator", expanded=True):
-        st.caption("Manual example only, no order submission. Standard long-option contracts usually represent 100 shares; verify adjusted contracts. The full premium can be lost.")
-        premium = st.number_input("Premium per share ($)", min_value=0.0, value=0.05, step=0.01, format="%.2f")
-        quantity = st.number_input("Contracts", min_value=1, value=1, step=1)
-        exposure = premium * 100 * quantity
-        account = st.session_state["account_size"]
-        budget = account * st.session_state["max_risk_pct"] / 100
-        a,b,c=st.columns(3)
-        a.metric("Full premium exposure", f"${exposure:.2f}")
-        b.metric("Portfolio exposure", f"{100*exposure/account:.2f}%")
-        c.metric("Entered risk cap", f"${budget:.2f}")
-        if exposure > budget:
-            st.warning("Full premium exceeds your entered risk cap. A stop does not guarantee a maximum loss.")
-        else:
-            st.caption("Premium within entered cap is not a recommendation; verify actual fees and bid/ask quotes.")
-    with st.expander("Private session trade journal", expanded=True):
+    st.subheader("Trade budget")
+    st.write("Enter your own limits and the real option price from your broker. An option can lose its full purchase price. Nothing is traded from this app.")
+    with st.form("simple_budget"):
+        account=st.number_input("How much money is in your trading account? ($)",min_value=1.0,value=float(st.session_state["account_size"]),step=10.0)
+        max_loss=st.number_input("Maximum dollars you're willing to lose on one trade ($)",min_value=.01,value=float(st.session_state["account_size"]*st.session_state["max_risk_pct"]/100),step=1.0)
+        ask=st.number_input("Option price per share shown by your broker ($; enter 0 if unknown)",min_value=0.0,value=float(st.session_state["option_ask"]),step=.01,format="%.2f")
+        fee=st.number_input("Estimated total fees per contract ($)",min_value=0.0,value=float(st.session_state["option_fee"]),step=.01)
+        with st.expander("Additional limits and example exit prices"):
+            daily_limit=st.number_input("Daily maximum loss ($)",min_value=.01,value=float(st.session_state["account_size"]*st.session_state["daily_loss_limit_pct"]/100),step=1.0)
+            trades_today=st.number_input("Trades you have already made today",min_value=0,value=int(st.session_state["trades_today"]),step=1)
+            daily_pnl=st.number_input("Today's realized gain or loss ($)",value=float(st.session_state["daily_pnl"]),step=1.0)
+            stop_pct=st.number_input("Example stop loss (%)",min_value=1.0,max_value=100.0,value=float(st.session_state["option_stop_pct"]),step=1.0)
+            target_pct=st.number_input("Example profit target (%)",min_value=1.0,max_value=500.0,value=float(st.session_state["option_target_pct"]),step=1.0)
+        if st.form_submit_button("Save my budget"):
+            st.session_state.update({"account_size":account,"max_risk_pct":min(5.0,max_loss/account*100),"daily_loss_limit_pct":min(10.0,daily_limit/account*100),"option_ask":ask,"option_fee":fee,"trades_today":trades_today,"daily_pnl":daily_pnl,"option_stop_pct":stop_pct,"option_target_pct":target_pct,"risk_configured":True})
+            st.success("Saved for this browser session. The chart will use these limits.")
+            if max_loss>account*.05: st.warning("The saved per-trade limit is capped at 5% of the entered account for this tool.")
+    from risk_engine import assess_risk_controls
+    settings={k:st.session_state.get(k,v) for k,v in RISK_DEFAULTS.items()}
+    sizing=option_risk_preview(assess_risk_controls(settings),settings,settings['option_ask'],settings['option_stop_pct'],settings['option_target_pct'])
+    st.metric("Saved maximum loss for one trade",f"${sizing['budget']:.2f}")
+    if not st.session_state.get('risk_configured'): st.info("These are example numbers until you save your own budget.")
+    elif sizing['max_contracts'] is not None:
+        st.metric("Maximum contracts within that limit",sizing['max_contracts'])
+        st.caption(f"One standard contract costs about ${sizing['cost']:.2f} including the entered fees. Example stop: USD {sizing['stop']:.2f}; example profit target: USD {sizing['target']:.2f}. These are arithmetic examples, not predicted prices.")
+    else: st.info("Enter an option price to calculate how many contracts fit within your limit.")
+
+if section == "Journal":
+    with st.expander("Record your trades", expanded=True):
         st.caption("Entries exist only in this browser session; download before closing. Nothing is sent to a broker or saved in the public repository.")
         st.session_state.setdefault("private_journal", [])
         with st.form("private_journal_form", clear_on_submit=True):
