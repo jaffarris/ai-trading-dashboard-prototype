@@ -16,7 +16,7 @@ CHART_HTML = """
       <button class="indicator-chip active" data-indicator="vwap" title="VWAP: volume-weighted average price used as an intraday fair-value benchmark"><i style="background:#a778ff"></i>VWAP</button>
       <button class="indicator-chip active" data-indicator="volume" title="Volume: shares traded during each candle"><i style="background:#7189a6"></i>VOL</button>
       <span class="level-key" title="Green S is support; red R is resistance"><i class="support-dot"></i>S / <i class="resistance-dot"></i>R</span>
-      <button class="auto-fit active" title="Zoom to recent candles and fit their price range">AUTO FIT</button>
+      <button class="auto-fit active" title="Fit prices to your current zoom without moving the time window">AUTO FIT</button>
       <button class="reset-chart" title="Restore the full chart view without changing indicators">↺ RESET VIEW</button>
       <span class="chart-status">● YAHOO LIVE</span>
     </div>
@@ -74,9 +74,9 @@ export default async function(component) {
         return { priceRange: { minValue, maxValue } };
       }
     });
-    const ema9 = chart.addLineSeries({ color:'#35c2ff',lineWidth:2,priceLineVisible:false,lastValueVisible:false });
-    const ema20 = chart.addLineSeries({ color:'#ffb547',lineWidth:2,priceLineVisible:false,lastValueVisible:false });
-    const vwap = chart.addLineSeries({ color:'#a778ff',lineWidth:2,priceLineVisible:false,lastValueVisible:false });
+    const ema9 = chart.addLineSeries({ color:'#35c2ff',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider: base => state?.autoFit ? null : base() });
+    const ema20 = chart.addLineSeries({ color:'#ffb547',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider: base => state?.autoFit ? null : base() });
+    const vwap = chart.addLineSeries({ color:'#a778ff',lineWidth:2,priceLineVisible:false,lastValueVisible:false,autoscaleInfoProvider: base => state?.autoFit ? null : base() });
     const volume = chart.addHistogramSeries({ priceFormat:{type:'volume'},priceScaleId:'',lastValueVisible:false,priceLineVisible:false });
     chart.priceScale('').applyOptions({ scaleMargins:{top:.72,bottom:0} });
     const resistanceLine = candles.createPriceLine({price:data.resistance,color:'#ff5c72',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'R'});
@@ -117,17 +117,6 @@ export default async function(component) {
       state.chart.priceScale('right').applyOptions({autoScale:true});
       parentElement.querySelector('.auto-fit').classList.add('active');
     };
-    state.snapRecent = () => {
-      const count = state.currentCandles.length;
-      if (!count) return;
-      // Target a useful candle width on either a phone or a desktop.
-      const usableWidth = Math.max(120, host.clientWidth - 75);
-      const bars = Math.min(count, Math.max(12, Math.min(80, Math.floor(usableWidth / 11))));
-      const last = count - 1;
-      state.chart.timeScale().setVisibleLogicalRange({from:last-bars+1, to:last+3});
-      state.forceAutoFit();
-      requestAnimationFrame(state.drawSessionBands);
-    };
     state.resetView = () => {
       state.chart.timeScale().resetTimeScale();
       state.chart.timeScale().fitContent();
@@ -146,7 +135,7 @@ export default async function(component) {
       };
     });
     parentElement.querySelector('.reset-chart').onclick = state.resetView;
-    parentElement.querySelector('.auto-fit').onclick = state.snapRecent;
+    parentElement.querySelector('.auto-fit').onclick = state.forceAutoFit;
   }
 
   if (state.ticker !== data.ticker || state.dashboardInterval !== data.interval) {
