@@ -101,7 +101,7 @@ export default async function(component) {
     state.applyDataset = (dataset, fitView=true) => {
       state.interval = dataset.interval;
       state.currentCandles = dataset.candles;
-      state.candles.setData(dataset.candles); state.ema9.setData(dataset.ema9); state.ema20.setData(dataset.ema20);
+      state.candles.setData(dataset.candles); state.candles.setMarkers(dataset.markers || []); state.ema9.setData(dataset.ema9); state.ema20.setData(dataset.ema20);
       state.vwap.setData(dataset.vwap); state.volume.setData(dataset.volume);
       state.resistanceLine.applyOptions({price:dataset.resistance}); state.supportLine.applyOptions({price:dataset.support});
       state.sessionRanges = dataset.sessions || []; state.lastTime = Number(dataset.candles.at(-1)?.time);
@@ -214,7 +214,7 @@ def _series(data: pd.DataFrame, column: str, interval_seconds: int) -> list[dict
 
 
 def render_live_chart(data: pd.DataFrame, ticker: str, support: float, resistance: float,
-                      interval: str = "5m", focus_time: int | None = None) -> None:
+                      interval: str = "5m", focus_time: int | None = None, patterns: list[dict] | None = None) -> None:
     interval_seconds = {"1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800}[interval]
     volume_cap = max(1.0, float(data["Volume"].quantile(.95))) if not data.empty else 1.0
     candles, volumes = {}, {}
@@ -239,9 +239,22 @@ def render_live_chart(data: pd.DataFrame, ticker: str, support: float, resistanc
                         "end": to_chart_timestamp(frame.index[-1], interval_seconds)})
     latest_minute = data.index[-1].hour * 60 + data.index[-1].minute if not data.empty else 0
     session_label = "EXTENDED HOURS" if latest_minute < 570 or latest_minute >= 960 else "REGULAR HOURS"
+    # One readable label per candle, preferring confirmed patterns over forming ones.
+    marker_by_time = {}
+    rank = {"CONFIRMED": 3, "COMPLETE": 2, "WATCH": 1, "FORMING": 0}
+    for pattern in sorted(patterns or [], key=lambda row: (rank.get(row.get("status"), 0), row.get("confidence", 0)), reverse=True):
+        if not pattern.get("detected") or pattern.get("detected_at") is None:
+            continue
+        time = to_chart_timestamp(pattern["detected_at"], interval_seconds)
+        if time not in candles or time in marker_by_time: continue
+        bias = pattern.get("bias", "Neutral")
+        marker_by_time[time] = {"time": time, "position": "belowBar" if bias == "Bullish" else "aboveBar",
+            "shape": "circle", "color": "#087d57" if bias == "Bullish" else "#bf3348" if bias == "Bearish" else "#9a6500",
+            "text": f'{pattern["name"]} · {pattern.get("status", "WATCH")}'}
+    markers = sorted(marker_by_time.values(), key=lambda row: row["time"])
     _live_chart(key="persistent-price-chart-v2", height=500, data={"ticker": ticker, "candles": list(candles.values()),
         "interval": interval, "interval_seconds": interval_seconds, "focus_time": focus_time,
         "session_label": session_label,
         "ema9": _series(data, "EMA9", interval_seconds), "ema20": _series(data, "EMA20", interval_seconds),
         "vwap": _series(data, "VWAP", interval_seconds), "volume": list(volumes.values()),
-        "support": support, "resistance": resistance, "sessions": sessions})
+        "support": support, "resistance": resistance, "sessions": sessions, "markers": markers})

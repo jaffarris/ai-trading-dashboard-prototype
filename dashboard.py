@@ -10,11 +10,11 @@ import streamlit as st
 from data_provider import get_analysis_data, get_intraday_data, to_chart_timestamp
 from live_chart import render_live_chart
 from live_proxy import ensure_live_proxy
-from pattern_guide import guide_html, market_snapshot_svg
+from pattern_guide import GUIDES, snapshot_svg, guide_html, market_snapshot_svg
 from indicators import (PATTERN_CATALOG, assess_data_quality, build_alerts, build_decision_card,
     build_price_movement_analysis, build_trade_analysis,
     calculate_indicators, calculate_support_resistance, detect_candlestick_patterns,
-    detect_candlestick_statuses, latest_trading_day, move_strength, percentage_move,
+    detect_candlestick_statuses, pattern_trigger_bounds, latest_trading_day, move_strength, percentage_move,
     rvol_state)
 from scanner import WATCHLIST, scan_watchlist
 from risk_engine import (
@@ -259,6 +259,7 @@ if requested_symbol in WATCHLIST:
 if requested_interval in {"1m", "3m", "5m", "15m", "30m"}:
     st.session_state["interval_select"] = requested_interval
 if requested_focus:
+    st.session_state["workspace_section"] = "Chart"
     try: st.session_state["chart_focus"] = int(requested_focus)
     except ValueError: pass
 if requested_symbol or requested_interval or requested_focus:
@@ -282,6 +283,8 @@ for risk_key, risk_value in RISK_DEFAULTS.items():
 
 header_interval = st.session_state.get("interval_select", "5m").upper()
 st.markdown(f'<div class="terminal-head"><div class="brand"><b>▲ APEX</b>FLOW <span style="color:#607086;font-size:11px">AI TRADING TERMINAL</span></div><div class="status"><span class="live">● LIVE</span> &nbsp; {header_interval} DATA &nbsp; | &nbsp; {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET}</div></div>', unsafe_allow_html=True)
+section = st.radio("Workspace", ["Chart", "Patterns", "Analysis", "Risk & Journal"], horizontal=True,
+    key="workspace_section", label_visibility="collapsed")
 with st.container(key="terminal_controls"):
     c1,c2,c3,c4,c5,c6,c7=st.columns([1.0,.55,1.18,1.55,.62,.52,.62],gap="small")
     with c1: ticker=st.selectbox("SYMBOL",WATCHLIST,key="ticker_select",on_change=ticker_changed,label_visibility="collapsed")
@@ -347,7 +350,7 @@ td{border-bottom-color:#e3e8ef}.pattern-table .hit{background:#e8f7f1}.scanner-t
 """, unsafe_allow_html=True)
 
 @st.fragment(run_every="15s")
-def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, chart_focus):
+def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, chart_focus, section="Chart"):
     try:
         history=get_analysis_data(ticker, interval=interval)
     except Exception:
@@ -366,12 +369,14 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     manual_resistance=st.session_state.get("manual_resistance") or None
     levels=analyze_levels(data,interval,volume,manual_support,manual_resistance)
     support,resistance=levels["support"],levels["resistance"]
-    with st.container(key="chart_first_workspace"):
-        chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
-        with chart_col:
-            render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus)
-        with watchlist_col:
-            st.caption("Watchlist • updates after chart")
+    patterns=detect_candlestick_statuses(data)
+    if section == "Chart":
+        with st.container(key="chart_first_workspace"):
+            chart_col, watchlist_col = st.columns([3.45, 1.55], gap="small")
+            with chart_col:
+                render_live_chart(data, ticker, support, resistance, interval=interval, focus_time=chart_focus, patterns=patterns)
+            with watchlist_col:
+                st.caption("Watchlist • updates after chart")
     refs={"Session open":float(data["Open"].iloc[0]),"Previous candle close":float(data["Close"].iloc[-2]) if len(data)>1 else latest,"Recent swing high":float(data["High"].tail(20).max()),"VWAP":float(last["VWAP"])}
     move_pct=percentage_move(latest,refs[reference_choice]); pullback_pct=percentage_move(latest,float(data["High"].tail(20).max())); session_move=percentage_move(latest,float(data["Open"].iloc[0]))
     def benchmark(symbol):
@@ -387,8 +392,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     market=analyze_market_context(data,spy,qqq,sector,sector_symbol)
     risk_settings={key:st.session_state.get(key,value) for key,value in RISK_DEFAULTS.items()}
     decision=build_conservative_decision(ticker,data,interval,market,trend,volume,levels,data_quality,risk_settings=risk_settings)
-    patterns=detect_candlestick_statuses(data)
-    alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold)
+    alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold) if section == "Analysis" else []
     expected=decision["expected"]
     prior_close=float(data["Close"].iloc[-2]) if len(data)>1 else latest
     movement={
@@ -434,7 +438,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     pattern_name=decision.get("pattern",{}).get("name","No clear pattern"); pattern_bias=decision.get("pattern",{}).get("bias","Neutral")
     if decision.get("pattern",{}).get("status")=="FORMING": pattern_name=f"Forming {pattern_name}"
     tiles=[metric("Last bar price",f"${latest:,.2f}",ticker,"cyan"),metric("Move %",f"{move_pct:+.2f}%",f"{move_class['label']} · {move_class['score']}%",tone(move_pct)),metric("Pullback %",f"{pullback_pct:+.2f}%","20-bar high",tone(pullback_pct)),metric("Stock Score",f"{decision['stock_score']}/100","Is the stock good?","up" if decision["stock_score"]>=75 else "down" if decision["stock_score"]<50 else "neutral"),metric("Trade Score",f"{decision['trade_score']}/100","Is the setup good?","up" if decision["trade_score"]>=75 else "down" if decision["trade_score"]<50 else "neutral"),metric("Readiness",f"{decision['trade_readiness']}%",decision["readiness_label"],"up" if decision["trade_readiness"]>=75 else "down" if decision["trade_readiness"]<50 else "neutral"),metric("RVOL-TOD",f"{rvol:.2f}×" if rvol else "N/A",f"{volume['quality']} · {decision['components']['Volume Intelligence']}/100","up" if 2<=rvol<=4 else "down" if rvol<.7 else "neutral"),metric("Market",direction,f"Alignment {decision['components']['Market Alignment']}/100","up" if direction=="BULLISH" else "down" if direction=="BEARISH" else "neutral"),metric("Setup Quality",decision["classification"],f"Grade {decision['grade']} · RR {expected['risk_reward']:.1f}:1","cyan"),metric("Candlestick",pattern_name,pattern_bias,"up" if pattern_bias=="Bullish" else "down" if pattern_bias=="Bearish" else "neutral")]
-    st.markdown('<div class="metric-grid">'+''.join(tiles)+'</div>',unsafe_allow_html=True)
+    st.markdown('<div class="metric-grid">'+''.join(tiles if section == "Analysis" else [tiles[i] for i in (0,1,4,5,6,9)])+'</div>',unsafe_allow_html=True)
     lock_text="TRADING LOCKED" if decision["risk"]["locked"] else f"Max risk ${decision['risk']['max_risk_dollars']:,.0f}"
     market_detail=market["summary"]
     market_status=lambda value: {"Bullish":"BULL", "Bearish":"BEAR", "Weak / neutral":"NEUTRAL"}.get(value,value.upper())
@@ -451,60 +455,35 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         f'<div class="context-item"><span>Risk controls</span><b>{escape(lock_text)} · RR {expected["risk_reward"]:.1f}:1 · {escape(decision["classification"])}</b></div></div>',
         unsafe_allow_html=True)
 
-    right=st.container()
-    with right:
-        rows=""
-        for pattern_index,p in enumerate(patterns):
-            cls="confirmed" if p.get("confirmed") and p.get("status")=="CONFIRMED" else "hit" if p["detected"] else ""; bias_cls="bias-"+p["bias"].lower(); conf=f'{p["confidence"]}%' if p["detected"] else '—'
-            event_time=p.get("confirmed_at") or p.get("detected_at"); time_text=event_time.strftime("%H:%M") if event_time is not None else "—"; status=p.get("status","—"); status_cls="status-"+status.lower() if status!="—" else ""
-            pattern_time=p.get("detected_at"); confirmation_time=p.get("confirmed_at")
-            actual_snapshot=market_snapshot_svg(data,p["name"],pattern_time,confirmation_time) if p["detected"] else None
-            snapshot_label=f'ACTUAL {interval.upper()} CANDLES · PATTERN {pattern_time.strftime("%H:%M")}' if pattern_time is not None else "FORMATION GUIDE"
-            if confirmation_time is not None and p.get("status")=="CONFIRMED": snapshot_label+=f' · CONFIRMED {confirmation_time.strftime("%H:%M")}'
-            context_note=p.get("context_note","")
-            intelligence=(f"Preceding trend: {trend['label']} ({trend['strength']}/100); "
-                          f"location: {decision['location']['primary']}; volume: {volume['quality']}; "
-                          f"action: {decision['action']}")
-            context_note=f"{context_note}; {intelligence}" if context_note else intelligence
-            if p["detected"]:
-                context_note=f"{context_note}; Historical sample available on demand below the terminal."
-            hover_guide=guide_html(p["name"],p["bias"],p["confirmation"],lift=pattern_index>=8,actual_svg=actual_snapshot,snapshot_label=snapshot_label,context_note=context_note)
-            if event_time is not None:
-                focus_seconds=to_chart_timestamp(event_time,{"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800}[interval])
-                pattern_label=f'<a class="pattern-jump" href="?symbol={ticker}&amp;interval={interval}&amp;focus={focus_seconds}" target="_self">{escape(p["name"])}<span class="jump-mark">↗</span></a>'
-            else: pattern_label=escape(p["name"])
-            rows+=f'<tr class="{cls}"><td class="pattern-icon {bias_cls}">{p["icon"]}</td><td class="pattern-name-cell">{pattern_label}{hover_guide}</td><td class="{bias_cls}">{escape(p["bias"][:4].upper())}</td><td>{conf}</td><td class="pattern-time">{time_text}</td><td class="{status_cls}">{status}</td></tr>'
-        st.markdown(f'<div class="panel pattern-wrap"><div class="panel-title"><span>Candlestick Detection</span><span class="live">● ACTIVE</span></div><div class="panel-body"><table class="pattern-table"><thead><tr><th style="width:5%"></th><th style="width:39%">Pattern</th><th>Bias</th><th>Conf</th><th>Time</th><th>Status</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
-
-    pattern_rows=rows
-    st.markdown(f'<details class="mobile-section"><summary>Candlestick Detection</summary><div class="mobile-section-body"><table class="pattern-table"><thead><tr><th style="width:5%"></th><th style="width:39%">Pattern</th><th>Bias</th><th>Conf</th><th>Time</th><th>Status</th></tr></thead><tbody>{pattern_rows}</tbody></table></div></details>',unsafe_allow_html=True)
-
-    b1,b2,b3=st.columns([1.25,1.55,2],gap="small")
-    with b1:
-        rows=""
-        for label,value in movement.items():
-            color=tone(value); display=f"{value:+.2f}%"; rows+=f'<tr><td>{escape(label)}</td><td class="{color}">{display}</td></tr>'
-        movement_rows=rows
-        st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>Price Movement Analysis</span><span>Session</span></div><div class="panel-body"><table class="movement-table"><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
-    with b2:
-        rows=""
-        for a in alerts[:7]: rows+=f'<tr><td class="pri-{a["priority"].lower()}"><b>{a["priority"]}</b></td><td title="{escape(a["action_required"])}">{escape(a["reason"])}</td><td>{a["confidence"]}%</td><td>{a["continuation_probability"]}%</td><td>{a["pullback_risk"]}%</td></tr>'
-        alert_rows=rows
-        st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>AI Alerts</span><span>{len(alerts)} Triggered</span></div><div class="panel-body"><table class="alert-table"><thead><tr><th>Priority</th><th>Alert</th><th>Conf</th><th>Cont</th><th>Pull</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
-    with b3:
-        reasons=''.join(f'<div class="reason"><span>{escape(label)}</span><span class="points {"up" if points>0 else "down"}">{points:+d}</span></div>' for label,points in decision["breakdown"][:10])
-        option_class="option-call" if decision["direction"]=="CALL" else "option-put" if decision["direction"]=="PUT" else "option-wait"
-        option_title=f"LOOK FOR {decision['direction']}S" if decision["execution_action"] in {"CALL","PUT"} else simple_trade_instruction(decision["action"])
-        option_reason=f"Main risk: {decision['main_risk']}. Required entry: {decision['entry_condition']} Options: {decision['options']['status']}."
-        option_outlook=f'<div class="option-outlook {option_class}"><b>{escape(option_title)}</b><span>{escape(option_reason)}</span></div>'
-        explainable_body=f'<div class="reason-grid">{reasons}</div>{option_outlook}<div class="score-total"><span><b>TRADE SCORE · {escape(decision["classification"])} · GRADE {escape(decision["grade"])}</b><div class="micro">Seven setup-specific components · Stock {decision["stock_score"]}/100 · Readiness {decision["trade_readiness"]}% · heuristic, not win probability</div></span><strong>{decision["trade_score"]}/100</strong></div>'
-        st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>Explainable AI · Why This Score?</span><span>Auditable</span></div><div class="panel-body">{explainable_body}</div></div>',unsafe_allow_html=True)
-    st.markdown(f'<div class="foot">Updated {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET} · Yahoo Finance data may be delayed · Decision support only, not trade instructions</div>',unsafe_allow_html=True)
+    if section == "Analysis":
+        b1,b2,b3=st.columns([1.25,1.55,2],gap="small")
+        with b1:
+            rows=""
+            for label,value in movement.items():
+                color=tone(value); display=f"{value:+.2f}%"; rows+=f'<tr><td>{escape(label)}</td><td class="{color}">{display}</td></tr>'
+            movement_rows=rows
+            st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>Price Movement Analysis</span><span>Session</span></div><div class="panel-body"><table class="movement-table"><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
+        with b2:
+            rows=""
+            for a in alerts[:7]: rows+=f'<tr><td class="pri-{a["priority"].lower()}"><b>{a["priority"]}</b></td><td title="{escape(a["action_required"])}">{escape(a["reason"])}</td><td>{a["confidence"]}%</td><td>{a["continuation_probability"]}%</td><td>{a["pullback_risk"]}%</td></tr>'
+            alert_rows=rows
+            st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>AI Alerts</span><span>{len(alerts)} Triggered</span></div><div class="panel-body"><table class="alert-table"><thead><tr><th>Priority</th><th>Alert</th><th>Conf</th><th>Cont</th><th>Pull</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
+        with b3:
+            reasons=''.join(f'<div class="reason"><span>{escape(label)}</span><span class="points {"up" if points>0 else "down"}">{points:+d}</span></div>' for label,points in decision["breakdown"][:10])
+            option_class="option-call" if decision["direction"]=="CALL" else "option-put" if decision["direction"]=="PUT" else "option-wait"
+            option_title=f"LOOK FOR {decision['direction']}S" if decision["execution_action"] in {"CALL","PUT"} else simple_trade_instruction(decision["action"])
+            option_reason=f"Main risk: {decision['main_risk']}. Required entry: {decision['entry_condition']} Options: {decision['options']['status']}."
+            option_outlook=f'<div class="option-outlook {option_class}"><b>{escape(option_title)}</b><span>{escape(option_reason)}</span></div>'
+            explainable_body=f'<div class="reason-grid">{reasons}</div>{option_outlook}<div class="score-total"><span><b>TRADE SCORE · {escape(decision["classification"])} · GRADE {escape(decision["grade"])}</b><div class="micro">Seven setup-specific components · Stock {decision["stock_score"]}/100 · Readiness {decision["trade_readiness"]}% · heuristic, not win probability</div></span><strong>{decision["trade_score"]}/100</strong></div>'
+            st.markdown(f'<div class="panel bottom-panel"><div class="panel-title"><span>Explainable AI · Why This Score?</span><span>Auditable</span></div><div class="panel-body">{explainable_body}</div></div>',unsafe_allow_html=True)
+        st.markdown(f'<div class="foot">Updated {pd.Timestamp.now(tz="America/New_York"):%I:%M:%S %p ET} · Yahoo Finance data may be delayed · Decision support only, not trade instructions</div>',unsafe_allow_html=True)
 
 
-    st.markdown(f'<details class="mobile-section"><summary>Price Movement Analysis</summary><div class="mobile-section-body"><table class="movement-table"><tbody>{movement_rows}</tbody></table></div></details>',unsafe_allow_html=True)
-    st.markdown(f'<details class="mobile-section"><summary>AI Alerts Â· {len(alerts)} Triggered</summary><div class="mobile-section-body"><table class="alert-table"><thead><tr><th>Priority</th><th>Alert</th><th>Conf</th><th>Cont</th><th>Pull</th></tr></thead><tbody>{alert_rows}</tbody></table></div></details>',unsafe_allow_html=True)
-    st.markdown(f'<details class="mobile-section"><summary>Explainable AI Â· Why This Score?</summary><div class="mobile-section-body">{explainable_body}</div></details>',unsafe_allow_html=True)
+        st.markdown(f'<details class="mobile-section"><summary>Price Movement Analysis</summary><div class="mobile-section-body"><table class="movement-table"><tbody>{movement_rows}</tbody></table></div></details>',unsafe_allow_html=True)
+        st.markdown(f'<details class="mobile-section"><summary>AI Alerts Â· {len(alerts)} Triggered</summary><div class="mobile-section-body"><table class="alert-table"><thead><tr><th>Priority</th><th>Alert</th><th>Conf</th><th>Cont</th><th>Pull</th></tr></thead><tbody>{alert_rows}</tbody></table></div></details>',unsafe_allow_html=True)
+        st.markdown(f'<details class="mobile-section"><summary>Explainable AI Â· Why This Score?</summary><div class="mobile-section-body">{explainable_body}</div></details>',unsafe_allow_html=True)
+
+        return
 
     scanner_df=scan_watchlist()
     eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df.get("Data valid",pd.Series(False,index=scanner_df.index)).fillna(False)] if not scanner_df.empty else scanner_df
@@ -539,54 +518,101 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         st.markdown(f'<div class="panel scanner-wrap"><div class="panel-title"><span>Live Scanner</span><span>{len(scanner_df)} symbols</span></div><div class="panel-body"><table class="scanner-table"><thead><tr><th>Symbol</th><th>Price</th><th>Move</th><th>RVOL</th><th>S·T</th><th>Ready</th><th>Signal</th></tr></thead><tbody>{rows}</tbody></table></div></div>',unsafe_allow_html=True)
 
 
-render_live_dashboard(ticker, interval, reference_choice, custom_threshold, st.session_state.get("chart_focus"))
+@st.fragment(run_every="15s")
+def render_pattern_workspace(ticker, interval):
+    st.subheader("Candlestick guide & live pattern review")
+    st.caption("Inspired by The Candlestick Trading Bible: read the setup in context, then require follow-through. Pattern shape is not a win probability.")
+    st.markdown("**Read the context:** trend and market structure → support/resistance → volume and completed-candle confirmation. A pattern alone is not a trade instruction.")
+    st.markdown("#### Selected symbol · current formations")
+    try:
+        data = latest_trading_day(calculate_indicators(get_analysis_data(ticker, interval=interval)))
+        rows = [r for r in detect_candlestick_statuses(data) if r.get("detected")]
+        rank={"CONFIRMED":3,"COMPLETE":2,"WATCH":1,"FORMING":0}
+        rows.sort(key=lambda r:(rank.get(r.get("status"),0),r.get("confidence",0)),reverse=True)
+        quality = assess_data_quality(data,interval)
+        if not data.empty:
+            vol=analyze_volume(data); trend=analyze_trend(data); levels=analyze_levels(data,interval,vol)
+            st.caption(f"Trend: {trend['label']} · Structure: {trend['structure']} · Volume: {vol['quality']} · Support ${levels['support']:.2f} · Resistance ${levels['resistance']:.2f}")
+        st.caption(f"{ticker} · {interval.upper()} · {quality.get('label')} · {quality.get('bar_time','')}")
+        if quality.get("warning"): st.warning(quality["warning"])
+        if not rows: st.info("No clear formation in the most recent candles. Keep watching; don't force a setup.")
+        for row in rows:
+            name=row["name"]; time=row["detected_at"]; high,low=pattern_trigger_bounds(data,name,time)
+            meaning,confirm=GUIDES[name]
+            with st.expander(f"{name} · {row['status']} · {row['bias']}", expanded=row is rows[0]):
+                st.markdown(f'<div style="max-width:360px">{market_snapshot_svg(data,name,time,row.get("confirmed_at")) or snapshot_svg(name)}</div>',unsafe_allow_html=True)
+                st.write(meaning)
+                st.write(f"Confirmation: {confirm}")
+                if row["bias"] == "Bullish": st.write(f"Watch a completed close above ${high:.2f}; a close below ${low:.2f} contradicts this formation.")
+                elif row["bias"] == "Bearish": st.write(f"Watch a completed close below ${low:.2f}; a close above ${high:.2f} contradicts this formation.")
+                else: st.write(f"Neutral range: ${low:.2f} – ${high:.2f}. Wait for a completed close outside the range and supporting context.")
+                st.caption(f"Pattern time: {time:%H:%M} ET · Shape score {row['confidence']}/100 (heuristic, not a probability).")
+                focus=to_chart_timestamp(time,{"1m":60,"3m":180,"5m":300,"15m":900,"30m":1800}[interval])
+                st.markdown(f'<a href="?symbol={ticker}&amp;interval={interval}&amp;focus={focus}" target="_self">View this candle on the chart ↗</a>',unsafe_allow_html=True)
+    except Exception:
+        st.warning("Current data unavailable. The pattern reference below remains usable.")
+    st.markdown("#### Pattern reference • all 21 formations")
+    choice=st.selectbox("Explore a formation",list(GUIDES),key="guide_pattern_choice")
+    meaning,confirm=GUIDES[choice]
+    st.markdown(f'<div style="max-width:360px">{snapshot_svg(choice)}</div>',unsafe_allow_html=True)
+    st.write(meaning)
+    st.write(f"What to watch: {confirm}")
+    st.caption("Illustration only. Confirm market structure, price location and volume before interpreting a pattern.")
 
-with st.expander("Option premium risk • what-if calculator"):
-    st.caption("Manual example only, no order submission. Standard long-option contracts usually represent 100 shares; verify adjusted contracts. The full premium can be lost.")
-    premium = st.number_input("Premium per share ($)", min_value=0.0, value=0.05, step=0.01, format="%.2f")
-    quantity = st.number_input("Contracts", min_value=1, value=1, step=1)
-    exposure = premium * 100 * quantity
-    account = st.session_state["account_size"]
-    budget = account * st.session_state["max_risk_pct"] / 100
-    a,b,c=st.columns(3)
-    a.metric("Full premium exposure", f"${exposure:.2f}")
-    b.metric("Portfolio exposure", f"{100*exposure/account:.2f}%")
-    c.metric("Entered risk cap", f"${budget:.2f}")
-    if exposure > budget:
-        st.warning("Full premium exceeds your entered risk cap. A stop does not guarantee a maximum loss.")
-    else:
-        st.caption("Premium within entered cap is not a recommendation; verify actual fees and bid/ask quotes.")
-with st.expander("Private session trade journal"):
-    st.caption("Entries exist only in this browser session; download before closing. Nothing is sent to a broker or saved in the public repository.")
-    st.session_state.setdefault("private_journal", [])
-    with st.form("private_journal_form", clear_on_submit=True):
-        mode=st.radio("Record type", ["Actual", "Simulated"], horizontal=True)
-        label=st.text_input("Symbol / contract")
-        pnl=st.number_input("Realized P/L ($)", value=0.0, step=0.01)
-        notes=st.text_area("What worked / what to improve")
-        if st.form_submit_button("Record result") and label.strip():
-            st.session_state["private_journal"].append({"Time (ET)":pd.Timestamp.now(tz="America/New_York").isoformat(),"Type":mode,"Symbol":label,"Realized P/L":pnl,"Notes":notes})
-    frame=pd.DataFrame(st.session_state["private_journal"], columns=["Time (ET)","Type","Symbol","Realized P/L","Notes"])
-    if not frame.empty:
-        for mode, amount in frame.groupby("Type")["Realized P/L"].sum().items():
-            st.metric(f"{mode} recorded P/L",f"${amount:,.2f}")
-        st.dataframe(frame, hide_index=True, width="stretch")
-        st.download_button("Download private journal CSV", frame.to_csv(index=False).encode("utf-8"), "trade-journal.csv", "text/csv")
 
-with st.expander("Historical candlestick sample • on demand"):
-    st.caption("The original historical-pattern calculation is available here, rather than recalculating every detected pattern during the chart's automatic refresh. Observed results are not a forecast.")
-    pattern_choice=st.selectbox("Pattern to analyze", [item[0] for item in PATTERN_CATALOG])
-    if st.button("Calculate observed pattern sample"):
-        try:
-            price_history=get_analysis_data(ticker,interval=interval)
-            sample=historical_pattern_stats(price_history,pattern_choice,interval)
-            st.session_state["pattern_sample"]=(ticker,interval,pattern_choice,sample)
-        except Exception:
-            st.warning("Historical sample unavailable from the data provider.")
-    result=st.session_state.get("pattern_sample")
-    if result and result[:3]==(ticker,interval,pattern_choice):
-        st.write(result[3]["label"])
-        st.write(f"Sample size: {result[3]['sample_size']}")
-        if result[3].get("sufficient"):
-            st.write(f"Observed continuation: {result[3]['continuation_rate']:.1f}%")
-            st.write(f"Median move: {result[3]['median_move']:+.3f}%")
+if section in {"Chart","Analysis"}:
+    render_live_dashboard(ticker, interval, reference_choice, custom_threshold, st.session_state.get("chart_focus"), section)
+elif section == "Patterns":
+    render_pattern_workspace(ticker, interval)
+
+if section == "Risk & Journal":
+    with st.expander("Option premium risk • what-if calculator", expanded=True):
+        st.caption("Manual example only, no order submission. Standard long-option contracts usually represent 100 shares; verify adjusted contracts. The full premium can be lost.")
+        premium = st.number_input("Premium per share ($)", min_value=0.0, value=0.05, step=0.01, format="%.2f")
+        quantity = st.number_input("Contracts", min_value=1, value=1, step=1)
+        exposure = premium * 100 * quantity
+        account = st.session_state["account_size"]
+        budget = account * st.session_state["max_risk_pct"] / 100
+        a,b,c=st.columns(3)
+        a.metric("Full premium exposure", f"${exposure:.2f}")
+        b.metric("Portfolio exposure", f"{100*exposure/account:.2f}%")
+        c.metric("Entered risk cap", f"${budget:.2f}")
+        if exposure > budget:
+            st.warning("Full premium exceeds your entered risk cap. A stop does not guarantee a maximum loss.")
+        else:
+            st.caption("Premium within entered cap is not a recommendation; verify actual fees and bid/ask quotes.")
+    with st.expander("Private session trade journal", expanded=True):
+        st.caption("Entries exist only in this browser session; download before closing. Nothing is sent to a broker or saved in the public repository.")
+        st.session_state.setdefault("private_journal", [])
+        with st.form("private_journal_form", clear_on_submit=True):
+            mode=st.radio("Record type", ["Actual", "Simulated"], horizontal=True)
+            label=st.text_input("Symbol / contract")
+            pnl=st.number_input("Realized P/L ($)", value=0.0, step=0.01)
+            notes=st.text_area("What worked / what to improve")
+            if st.form_submit_button("Record result") and label.strip():
+                st.session_state["private_journal"].append({"Time (ET)":pd.Timestamp.now(tz="America/New_York").isoformat(),"Type":mode,"Symbol":label,"Realized P/L":pnl,"Notes":notes})
+        frame=pd.DataFrame(st.session_state["private_journal"], columns=["Time (ET)","Type","Symbol","Realized P/L","Notes"])
+        if not frame.empty:
+            for mode, amount in frame.groupby("Type")["Realized P/L"].sum().items():
+                st.metric(f"{mode} recorded P/L",f"${amount:,.2f}")
+            st.dataframe(frame, hide_index=True, width="stretch")
+            st.download_button("Download private journal CSV", frame.to_csv(index=False).encode("utf-8"), "trade-journal.csv", "text/csv")
+
+if section == "Patterns":
+    with st.expander("Historical candlestick sample • on demand"):
+        st.caption("The original historical-pattern calculation is available here, rather than recalculating every detected pattern during the chart's automatic refresh. Observed results are not a forecast.")
+        pattern_choice=st.selectbox("Pattern to analyze", [item[0] for item in PATTERN_CATALOG])
+        if st.button("Calculate observed pattern sample"):
+            try:
+                price_history=get_analysis_data(ticker,interval=interval)
+                sample=historical_pattern_stats(price_history,pattern_choice,interval)
+                st.session_state["pattern_sample"]=(ticker,interval,pattern_choice,sample)
+            except Exception:
+                st.warning("Historical sample unavailable from the data provider.")
+        result=st.session_state.get("pattern_sample")
+        if result and result[:3]==(ticker,interval,pattern_choice):
+            st.write(result[3]["label"])
+            st.write(f"Sample size: {result[3]['sample_size']}")
+            if result[3].get("sufficient"):
+                st.write(f"Observed continuation: {result[3]['continuation_rate']:.1f}%")
+                st.write(f"Median move: {result[3]['median_move']:+.3f}%")

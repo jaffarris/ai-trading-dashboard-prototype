@@ -268,6 +268,13 @@ def detect_candlestick_pattern(data: pd.DataFrame) -> tuple[str, str]:
     return winner["name"], winner["bias"]
 
 
+def pattern_trigger_bounds(data: pd.DataFrame, name: str, pattern_time) -> tuple[float, float]:
+    """Price boundaries of the detected candle; inside bars require the mother range."""
+    pos = int(data.index.get_loc(pattern_time))
+    bar = data.iloc[max(0, pos-1) if name == "Inside Bar" else pos]
+    return float(bar["High"]), float(bar["Low"])
+
+
 def detect_candlestick_statuses(data: pd.DataFrame) -> list[dict]:
     """Add detection time and next-candle confirmation state for the UI."""
     rows = detect_candlestick_patterns(data)
@@ -295,12 +302,12 @@ def detect_candlestick_statuses(data: pd.DataFrame) -> list[dict]:
     pattern_bar = data.iloc[-2]
     confirmation_bar = data.iloc[-1]
     close = float(confirmation_bar["Close"])
-    high, low = float(pattern_bar["High"]), float(pattern_bar["Low"])
     by_name = {row["name"]: row for row in rows}
     for previous in previous_rows:
         if not previous["detected"] or not previous["confirmation"]:
             continue
         bias = previous["bias"]
+        high, low = pattern_trigger_bounds(data, previous["name"], data.index[-2])
         bullish_break = close > high
         bearish_break = close < low
         confirmation_direction = "Bullish" if bullish_break else "Bearish" if bearish_break else "Neutral"

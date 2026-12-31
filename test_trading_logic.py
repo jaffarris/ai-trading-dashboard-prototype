@@ -39,6 +39,18 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(doji["bias"], "Neutral")
         self.assertTrue(doji["confirmation"])
 
+    def test_inside_bar_needs_mother_range_break(self):
+        data = market_frame()
+        data.loc[data.index[-3], ["Open","High","Low","Close"]] = [104,107,101,105]
+        data.loc[data.index[-2], ["Open","High","Low","Close"]] = [104,105,103,104.5]
+        data.loc[data.index[-1], ["Open","High","Low","Close"]] = [105,106.8,104,106]
+        row = next(r for r in detect_candlestick_statuses(data) if r["name"] == "Inside Bar")
+        self.assertNotEqual(row["status"], "CONFIRMED")
+        data.loc[data.index[-1], ["Open","High","Low","Close"]] = [105,108,104,107.5]
+        row = next(r for r in detect_candlestick_statuses(data) if r["name"] == "Inside Bar")
+        self.assertEqual(row["status"], "CONFIRMED")
+        self.assertEqual(row["bias"], "Bullish")
+
     def test_outcome_probabilities_total_100(self):
         data = market_frame()
         support, resistance = calculate_support_resistance(data)
