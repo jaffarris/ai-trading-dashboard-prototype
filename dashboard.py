@@ -12,6 +12,7 @@ from live_chart import render_live_chart
 from live_proxy import ensure_live_proxy
 from economic_calendar import snapshot as calendar_snapshot, calendar_context, SOURCE as FOREX_FACTORY
 from stock_news import headline_snapshot
+from earnings_context import earnings_snapshot, earnings_context, apply_earnings_guard
 from pattern_guide import GUIDES, snapshot_svg, guide_html, market_snapshot_svg
 from indicators import (PATTERN_CATALOG, assess_data_quality, build_alerts, build_decision_card,
     build_price_movement_analysis, build_trade_analysis,
@@ -373,6 +374,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     data_quality=assess_data_quality(data,interval)
     macro=calendar_context(calendar_snapshot())
     headlines=headline_snapshot(ticker)
+    earnings=earnings_context(ticker,earnings_snapshot(ticker),headlines)
     st.caption(f"Source: Yahoo Finance • Last bar started {data_quality.get('bar_time','—')} • {data_quality['label']} • Selected symbol checks every 5 seconds; feed may lag. Scores are heuristic.")
     volume=analyze_volume(data); trend=analyze_trend(data)
     manual_support=st.session_state.get("manual_support") or None
@@ -397,6 +399,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     decision=build_conservative_decision(ticker,data,interval,market,trend,volume,levels,data_quality,risk_settings=risk_settings)
     if macro['active'] and decision['execution_action'] in {'CALL','PUT'}:
         decision['execution_action']='WAIT'; decision['action']='WAIT — RED NEWS WINDOW'; decision['signal']='WAIT'; decision['main_risk']='High-impact U.S. economic release within 15 minutes.'
+    decision=apply_earnings_guard(decision,earnings)
 
     alerts=build_risk_alerts(ticker,interval,data,decision,market,volume,levels,data_quality,custom_threshold) if section == "Analysis" else []
     expected=decision["expected"]
@@ -460,6 +463,8 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         headline="WAIT — BIG NEWS"; reason="A major U.S. report is due or has just been released."
     elif decision['risk']['locked']:
         headline="DO NOT TRADE"; reason="You've reached one of your saved account limits."
+    elif earnings['state']=='caution' or (earnings['state']=='unknown' and decision.get('action')=='WAIT — EARNINGS CHECK'):
+        headline='WAIT — EARNINGS CHECK'; reason=earnings['reason']
     elif review:
         headline=f"REVIEW {decision['execution_action']} SETUP"; reason="Technical checks line up. Verify the option quote before deciding."
     else:
@@ -553,6 +558,11 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
 
     scanner_df=scan_watchlist()
     eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df.get("Data valid",pd.Series(False,index=scanner_df.index)).fillna(False)] if not scanner_df.empty else scanner_df
+    earnings_checks={ticker:earnings}
+    for sym in scanner_df.get('Ticker',[]):
+        if sym!=ticker: earnings_checks[sym]=earnings_context(sym,earnings_snapshot(sym))
+    if not eligible_setups.empty:
+        eligible_setups=eligible_setups[eligible_setups['Ticker'].map(lambda sym: not earnings_checks.get(sym,{'hold':True})['hold'])]
     if macro["active"]:
         eligible_setups=eligible_setups.iloc[0:0]
     if not eligible_setups.empty:
@@ -585,6 +595,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
             readiness=f'{int(r.get("Trade Readiness",0))}%'
             label="Review" if "CALL" in signal or "PUT" in signal else "Avoid" if "DO NOT" in signal else "Wait"
             if macro['active']: label="Wait"
+            elif label=='Review' and earnings_checks.get(str(r['Ticker']),{'hold':True})['hold']: label='Earnings check'
             elif label=="Review" and entered_budget>0:
                 if symbol==ticker and ask>0:
                     label="Manual fit" if ask*100+risk_settings['option_fee']<=manual_limit else "Over budget"
@@ -646,6 +657,16 @@ def render_catalysts(ticker):
     elif news.get('state')=='ready': st.info("No recent selected-symbol catalyst headlines found in the feed.")
     else: st.info("Selected-symbol headline feed loading or unavailable.")
     st.caption("Google News headlines only, checked at most every ten minutes; verify the original report. No news direction is assumed from a headline.")
+    earnings=earnings_context(ticker,earnings_snapshot(ticker),news)
+    if earnings['state']!='not_applicable':
+        st.caption("Company earnings context: Yahoo Finance estimates, hourly background refresh; dates can change.")
+        if earnings['reason']: st.info(earnings['reason'])
+        if earnings.get('next'): st.caption(f"Estimated next report: {earnings['next']:%b %d, %Y}")
+        if earnings.get('report'):
+            report=earnings['report']
+            st.caption(f"Prior fiscal quarter ending {report['quarter']}: EPS {report['eps_actual']:.2f} vs {report['eps_estimate']:.2f} estimated. Past results do not predict the next move.")
+        st.link_button("Verify earnings",f"https://finance.yahoo.com/quote/{ticker}/analysis/")
+
     st.subheader("News & Catalysts • Forex Factory")
     st.caption("Red impact = high expected volatility, not guaranteed direction. Only U.S. high-impact releases are shown. Economic-calendar export is checked at most hourly; actual figures and releases can change.")
     st.link_button("Open Forex Factory live calendar",FOREX_FACTORY)
