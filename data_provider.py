@@ -60,12 +60,9 @@ def _get_intraday_cached(ticker: str, period: str, interval: str, prepost: bool,
     }
     try:
         response = _HTTP_SESSION.get(url, **request_options)
-    except SSLError:
-        # Some fresh Windows Python installs cannot see the Windows root store.
-        # This fallback is restricted to Yahoo's public, read-only chart endpoint.
-        import urllib3
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-        response = _HTTP_SESSION.get(url, verify=False, **request_options)
+    except SSLError as exc:
+        # Do not accept an unverifiable TLS certificate for financial data.
+        raise RuntimeError("Secure market-data connection failed; check certificate settings.") from exc
     response.raise_for_status()
     payload = response.json().get("chart", {})
     if payload.get("error") or not payload.get("result"):
@@ -83,7 +80,11 @@ def _get_intraday_cached(ticker: str, period: str, interval: str, prepost: bool,
     timezone = result.get("meta", {}).get("exchangeTimezoneName", "America/New_York")
     frame.index = frame.index.tz_convert(timezone)
     frame.index.name = "Datetime"
-    frame = frame.dropna(subset=["Open", "High", "Low", "Close"])
+    frame = frame.dropna(subset=["Open", "High", "Low", "Close"]).sort_index()
+    frame = frame.loc[~frame.index.duplicated(keep="last")]
+    frame = frame[(frame["Low"] > 0) & (frame["High"] >= frame[["Open","Close","Low"]].max(axis=1))
+                  & (frame["Low"] <= frame[["Open","Close"]].min(axis=1))]
+    frame["Volume"] = pd.to_numeric(frame["Volume"], errors="coerce").fillna(0).clip(lower=0)
     if interval == "3m" and not frame.empty:
         frame = frame.resample("3min", origin="start_day", label="left", closed="left").agg({
             "Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum",

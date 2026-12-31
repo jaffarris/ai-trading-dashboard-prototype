@@ -35,12 +35,12 @@ def calculate_indicators(data: pd.DataFrame) -> pd.DataFrame:
     trading_date = pd.Series(df.index.date, index=df.index)
     cumulative_pv = (typical * df["Volume"]).groupby(trading_date).cumsum()
     cumulative_volume = df["Volume"].groupby(trading_date).cumsum().replace(0, np.nan)
-    df["VWAP"] = (cumulative_pv / cumulative_volume).ffill()
+    df["VWAP"] = (cumulative_pv / cumulative_volume).groupby(trading_date).ffill()
     pc = df["Close"].shift(1)
     tr = pd.concat([df["High"] - df["Low"], (df["High"] - pc).abs(), (df["Low"] - pc).abs()], axis=1).max(axis=1)
     df["ATR14"] = tr.rolling(14, min_periods=3).mean()
     volume = pd.to_numeric(df["Volume"], errors="coerce").fillna(0)
-    df["AVG_VOLUME20"] = volume.rolling(20, min_periods=3).mean()
+    df["AVG_VOLUME20"] = volume.shift(1).rolling(20, min_periods=3).mean()
     fallback_rvol = volume / df["AVG_VOLUME20"].replace(0, np.nan)
 
     # RVOL-TOD compares cumulative volume with the same market session and
@@ -594,30 +594,37 @@ def build_decision_card(data: pd.DataFrame, support: float, resistance: float,
 
 
 def assess_data_quality(data: pd.DataFrame, interval: str, now=None) -> dict:
-    """Identify extended-hours candles and a stale Yahoo feed."""
+    """Treat closed-session, previous-day and delayed data as non-actionable."""
     if data.empty:
-        return {"extended": False, "delayed": True, "label": "No market data", "warning": "No market data is available."}
+        return {"extended": False, "delayed": True, "label": "No market data",
+                "warning": "No market data is available.", "age_minutes": None}
     latest = pd.Timestamp(data.index[-1])
-    current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz=latest.tz)
-    if latest.tzinfo is not None and current.tzinfo is None:
-        current = current.tz_localize(latest.tzinfo)
-    elif latest.tzinfo is None and current.tzinfo is not None:
-        current = current.tz_localize(None)
+    if latest.tzinfo is None:
+        latest = latest.tz_localize("America/New_York")
+    else:
+        latest = latest.tz_convert("America/New_York")
+    current = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="America/New_York")
+    current = current.tz_localize("America/New_York") if current.tzinfo is None else current.tz_convert("America/New_York")
     latest_minute = latest.hour * 60 + latest.minute
     current_minute = current.hour * 60 + current.minute
     extended = latest_minute < 570 or latest_minute >= 960
-    interval_minutes = {"1m": 1, "3m": 3, "5m": 5, "15m": 15, "30m": 30}.get(interval, _infer_interval_minutes(data))
-    feed_active = current.weekday() < 5 and 240 <= current_minute < 1200 and current.date() == latest.date()
-    age_minutes = max(0.0, (current - (latest + pd.Timedelta(minutes=interval_minutes))).total_seconds() / 60)
-    delayed = bool(feed_active and age_minutes > max(3, interval_minutes * 1.5))
+    interval_minutes = {"1m":1,"3m":3,"5m":5,"15m":15,"30m":30}.get(interval, _infer_interval_minutes(data))
+    age_minutes = max(0.0, (current-(latest+pd.Timedelta(minutes=interval_minutes))).total_seconds()/60)
+    outside_regular = current.weekday() >= 5 or not 570 <= current_minute < 960
+    past_date = latest.date() != current.date()
+    invalid_future = latest > current
+    stale = age_minutes > max(3,interval_minutes*1.5)
+    delayed = bool(outside_regular or past_date or invalid_future or stale or extended)
     warnings = []
-    if extended:
-        warnings.append("Extended-hours data: spreads can be wider and volume can be thin")
-    if delayed:
-        warnings.append(f"Data appears delayed by about {int(round(age_minutes))} minutes")
-    label = "Extended hours" if extended else "Delayed feed" if delayed else "Regular-hours feed"
-    return {"extended": extended, "delayed": delayed, "label": label,
-            "warning": " Â· ".join(warnings), "age_minutes": age_minutes}
+    if outside_regular: warnings.append("Outside regular U.S. trading hours; historical review only")
+    if past_date: warnings.append("Latest bar is from a different date")
+    if invalid_future: warnings.append("Feed timestamp is ahead of the clock")
+    if extended: warnings.append("Extended-hours candle; regular-session options setup not verified")
+    if stale: warnings.append(f"Last completed-bar age is about {int(round(age_minutes))} minutes")
+    return {"extended": extended, "delayed": delayed,
+            "label": "Historical / stale data" if delayed else "Recent regular-hours data",
+            "warning": " · ".join(warnings), "age_minutes": age_minutes,
+            "bar_time": latest.strftime("%Y-%m-%d %H:%M ET")}
 
 
 def build_alerts(data: pd.DataFrame, analysis: dict, movement: dict, threshold: float) -> list[dict]:

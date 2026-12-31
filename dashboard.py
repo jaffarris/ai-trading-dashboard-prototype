@@ -29,6 +29,8 @@ PREFERENCES_FILE = Path(__file__).with_name("dashboard_preferences.json")
 
 
 def load_last_ticker() -> str:
+    if running_on_streamlit_cloud():
+        return "NVDA"
     try:
         ticker = json.loads(PREFERENCES_FILE.read_text(encoding="utf-8")).get("last_ticker")
         return ticker if ticker in WATCHLIST else "NVDA"
@@ -37,7 +39,7 @@ def load_last_ticker() -> str:
 
 
 def save_last_ticker(ticker: str) -> None:
-    if ticker not in WATCHLIST:
+    if running_on_streamlit_cloud() or ticker not in WATCHLIST:
         return
     try:
         PREFERENCES_FILE.write_text(json.dumps({"last_ticker": ticker}, indent=2), encoding="utf-8")
@@ -104,10 +106,10 @@ def metric(label, value, sub="", color="neutral"):
 
 def simple_trade_instruction(action: str) -> str:
     return {
-        "HIGH EDGE CALLS": "CALLS — READY",
-        "MODERATE EDGE CALLS": "CALLS — READY",
-        "HIGH EDGE PUTS": "PUTS — READY",
-        "MODERATE EDGE PUTS": "PUTS — READY",
+        "HIGH EDGE CALLS": "CALL SETUP — REVIEW",
+        "MODERATE EDGE CALLS": "CALL SETUP — REVIEW",
+        "HIGH EDGE PUTS": "PUT SETUP — REVIEW",
+        "MODERATE EDGE PUTS": "PUT SETUP — REVIEW",
         "LOW EDGE": "WAIT — NOT READY",
         "NO EDGE": "WAIT — NO SETUP",
         "NO TRADE": "DO NOT TRADE",
@@ -270,8 +272,8 @@ def ticker_changed():
     save_last_ticker(st.session_state.get("ticker_select", "NVDA"))
 
 RISK_DEFAULTS = {
-    "account_size": 25000.0, "max_risk_pct": 0.5, "daily_loss_limit_pct": 1.5,
-    "daily_profit_lock_pct": 2.0, "max_trades": 3, "stop_after_losses": 2,
+    "account_size": 1000.0, "max_risk_pct": 0.5, "daily_loss_limit_pct": 1.5,
+    "daily_profit_lock_pct": 2.0, "max_trades": 1, "stop_after_losses": 1,
     "daily_pnl": 0.0, "trades_today": 0, "consecutive_losses": 0,
     "manual_support": 0.0, "manual_resistance": 0.0,
 }
@@ -289,14 +291,14 @@ with st.container(key="terminal_controls"):
     with c5: coach_open=st.button("AI COACH",icon=":material/smart_toy:",width="stretch")
     with c6:
         with st.popover("RISK", width="stretch"):
-            st.caption("Capital protection settings")
-            st.number_input("Account size ($)", min_value=100.0, step=500.0, key="account_size")
+            st.caption("Illustrative inputs — set your actual account value and limits each visit. No actual order is placed.")
+            st.number_input("Account size ($)", min_value=1.0, step=25.0, key="account_size")
             st.number_input("Maximum risk per trade (%)", min_value=.1, max_value=5.0, step=.1, key="max_risk_pct")
             st.number_input("Daily loss limit (%)", min_value=.1, max_value=10.0, step=.1, key="daily_loss_limit_pct")
             st.number_input("Daily profit lock (%)", min_value=.1, max_value=20.0, step=.1, key="daily_profit_lock_pct")
             st.number_input("Maximum trades per day", min_value=1, max_value=20, step=1, key="max_trades")
             st.number_input("Stop after consecutive losses", min_value=1, max_value=10, step=1, key="stop_after_losses")
-            st.number_input("Today's P/L ($)", step=25.0, key="daily_pnl")
+            st.number_input("Today's P/L ($)", step=1.0, key="daily_pnl")
             st.number_input("Trades today", min_value=0, max_value=100, step=1, key="trades_today")
             st.number_input("Consecutive losses", min_value=0, max_value=20, step=1, key="consecutive_losses")
             st.number_input("Manual support (0 = auto)", min_value=0.0, step=.01, key="manual_support")
@@ -304,6 +306,38 @@ with st.container(key="terminal_controls"):
     with c7:
         if st.button("↻ REFRESH",width="stretch"): st.rerun()
 if coach_open: show_trade_coach(ticker,interval)
+with st.expander("Option premium risk • what-if calculator"):
+    st.caption("Manual example only, no order submission. Standard long-option contracts usually represent 100 shares; verify adjusted contracts. The full premium can be lost.")
+    premium = st.number_input("Premium per share ($)", min_value=0.0, value=0.05, step=0.01, format="%.2f")
+    quantity = st.number_input("Contracts", min_value=1, value=1, step=1)
+    exposure = premium * 100 * quantity
+    account = st.session_state["account_size"]
+    budget = account * st.session_state["max_risk_pct"] / 100
+    a,b,c=st.columns(3)
+    a.metric("Full premium exposure", f"${exposure:.2f}")
+    b.metric("Portfolio exposure", f"{100*exposure/account:.2f}%")
+    c.metric("Entered risk cap", f"${budget:.2f}")
+    if exposure > budget:
+        st.warning("Full premium exceeds your entered risk cap. A stop does not guarantee a maximum loss.")
+    else:
+        st.caption("Premium within entered cap is not a recommendation; verify actual fees and bid/ask quotes.")
+with st.expander("Private session trade journal"):
+    st.caption("Entries exist only in this browser session; download before closing. Nothing is sent to a broker or saved in the public repository.")
+    st.session_state.setdefault("private_journal", [])
+    with st.form("private_journal_form", clear_on_submit=True):
+        mode=st.radio("Record type", ["Actual", "Simulated"], horizontal=True)
+        label=st.text_input("Symbol / contract")
+        pnl=st.number_input("Realized P/L ($)", value=0.0, step=0.01)
+        notes=st.text_area("What worked / what to improve")
+        if st.form_submit_button("Record result") and label.strip():
+            st.session_state["private_journal"].append({"Time (ET)":pd.Timestamp.now(tz="America/New_York").isoformat(),"Type":mode,"Symbol":label,"Realized P/L":pnl,"Notes":notes})
+    frame=pd.DataFrame(st.session_state["private_journal"], columns=["Time (ET)","Type","Symbol","Realized P/L","Notes"])
+    if not frame.empty:
+        for mode, amount in frame.groupby("Type")["Realized P/L"].sum().items():
+            st.metric(f"{mode} recorded P/L",f"${amount:,.2f}")
+        st.dataframe(frame, hide_index=True, width="stretch")
+        st.download_button("Download private journal CSV", frame.to_csv(index=False).encode("utf-8"), "trade-journal.csv", "text/csv")
+
 st.markdown("""
 <style>
 :root{--bg:#edf1f6;--panel:#ffffff;--panel2:#f7f9fc;--line:#ccd5e1;--text:#132033;--muted:#607086}
@@ -319,7 +353,11 @@ td{border-bottom-color:#e3e8ef}.pattern-table .hit{background:#e8f7f1}.scanner-t
 
 @st.fragment(run_every="15s")
 def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, chart_focus):
-    history=get_analysis_data(ticker, interval=interval)
+    try:
+        history=get_analysis_data(ticker, interval=interval)
+    except Exception:
+        st.warning("Market data unavailable. No current setup can be evaluated.")
+        return
     if history.empty:
         st.error(f"No intraday data returned for {ticker}."); return
     data=latest_trading_day(calculate_indicators(history))
@@ -327,6 +365,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         st.error(f"No current-session data returned for {ticker}."); return
     last=data.iloc[-1]; latest=float(last["Close"])
     data_quality=assess_data_quality(data,interval)
+    st.caption(f"Source: Yahoo Finance • Last bar started {data_quality.get('bar_time','—')} • {data_quality['label']} • Indicator grades are heuristics, not win probabilities.")
     volume=analyze_volume(data); trend=analyze_trend(data)
     manual_support=st.session_state.get("manual_support") or None
     manual_resistance=st.session_state.get("manual_resistance") or None
@@ -393,7 +432,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
     best_slot=st.empty()
     pattern_name=decision.get("pattern",{}).get("name","No clear pattern"); pattern_bias=decision.get("pattern",{}).get("bias","Neutral")
     if decision.get("pattern",{}).get("status")=="FORMING": pattern_name=f"Forming {pattern_name}"
-    tiles=[metric("Current Price",f"${latest:,.2f}",ticker,"cyan"),metric("Move %",f"{move_pct:+.2f}%",f"{move_class['label']} · {move_class['score']}%",tone(move_pct)),metric("Pullback %",f"{pullback_pct:+.2f}%","20-bar high",tone(pullback_pct)),metric("Stock Score",f"{decision['stock_score']}/100","Is the stock good?","up" if decision["stock_score"]>=75 else "down" if decision["stock_score"]<50 else "neutral"),metric("Trade Score",f"{decision['trade_score']}/100","Is the setup good?","up" if decision["trade_score"]>=75 else "down" if decision["trade_score"]<50 else "neutral"),metric("Readiness",f"{decision['trade_readiness']}%",decision["readiness_label"],"up" if decision["trade_readiness"]>=75 else "down" if decision["trade_readiness"]<50 else "neutral"),metric("RVOL-TOD",f"{rvol:.2f}×" if rvol else "N/A",f"{volume['quality']} · {decision['components']['Volume Intelligence']}/100","up" if 2<=rvol<=4 else "down" if rvol<.7 else "neutral"),metric("Market",direction,f"Alignment {decision['components']['Market Alignment']}/100","up" if direction=="BULLISH" else "down" if direction=="BEARISH" else "neutral"),metric("Setup Quality",decision["classification"],f"Grade {decision['grade']} · RR {expected['risk_reward']:.1f}:1","cyan"),metric("Candlestick",pattern_name,pattern_bias,"up" if pattern_bias=="Bullish" else "down" if pattern_bias=="Bearish" else "neutral")]
+    tiles=[metric("Last bar price",f"${latest:,.2f}",ticker,"cyan"),metric("Move %",f"{move_pct:+.2f}%",f"{move_class['label']} · {move_class['score']}%",tone(move_pct)),metric("Pullback %",f"{pullback_pct:+.2f}%","20-bar high",tone(pullback_pct)),metric("Stock Score",f"{decision['stock_score']}/100","Is the stock good?","up" if decision["stock_score"]>=75 else "down" if decision["stock_score"]<50 else "neutral"),metric("Trade Score",f"{decision['trade_score']}/100","Is the setup good?","up" if decision["trade_score"]>=75 else "down" if decision["trade_score"]<50 else "neutral"),metric("Readiness",f"{decision['trade_readiness']}%",decision["readiness_label"],"up" if decision["trade_readiness"]>=75 else "down" if decision["trade_readiness"]<50 else "neutral"),metric("RVOL-TOD",f"{rvol:.2f}×" if rvol else "N/A",f"{volume['quality']} · {decision['components']['Volume Intelligence']}/100","up" if 2<=rvol<=4 else "down" if rvol<.7 else "neutral"),metric("Market",direction,f"Alignment {decision['components']['Market Alignment']}/100","up" if direction=="BULLISH" else "down" if direction=="BEARISH" else "neutral"),metric("Setup Quality",decision["classification"],f"Grade {decision['grade']} · RR {expected['risk_reward']:.1f}:1","cyan"),metric("Candlestick",pattern_name,pattern_bias,"up" if pattern_bias=="Bullish" else "down" if pattern_bias=="Bearish" else "neutral")]
     st.markdown('<div class="metric-grid">'+''.join(tiles)+'</div>',unsafe_allow_html=True)
     lock_text="TRADING LOCKED" if decision["risk"]["locked"] else f"Max risk ${decision['risk']['max_risk_dollars']:,.0f}"
     market_detail=market["summary"]
@@ -412,7 +451,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
         unsafe_allow_html=True)
 
     scanner_df=scan_watchlist()
-    eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75)] if not scanner_df.empty else scanner_df
+    eligible_setups=scanner_df[(scanner_df["Trade Score"]>=75) & (scanner_df["Trade Readiness"]>=75) & scanner_df["Data valid"].fillna(False)] if not scanner_df.empty else scanner_df
     if not eligible_setups.empty:
         best=eligible_setups.iloc[0]
         best_html=(f'<div class="best-setup"><div class="best-cell best-title"><span>Today\'s best setup</span><b>{escape(str(best["Ticker"]))} · {escape(str(best["Signal"]))}</b></div>'
@@ -434,7 +473,7 @@ def render_live_dashboard(ticker, interval, reference_choice, custom_threshold, 
             symbol=escape(str(r["Ticker"])); href=f'?symbol={symbol}'; signal=escape(simple_trade_instruction(str(r["Signal"]).replace(" WATCH",""))); selected="selected" if symbol==ticker else ""
             reason_values=r.get("Top Reasons",[]); reason_values=reason_values if isinstance(reason_values,list) else []
             reason_text=" · ".join(escape(str(reason)) for reason in reason_values[:3]) or "No qualifying reasons"
-            details=escape(f"Pattern: {r.get('Pattern','-')} | RS vs SPY: {r.get('Relative Strength','-')}% | Stock score: {r.get('Stock Score',0)} | Trade score: {r.get('Trade Score',0)} | Readiness: {r.get('Trade Readiness',0)}% | Trend: {r.get('Trend Strength',0)} | Momentum: {r.get('Momentum',0)} | Volume: {r.get('Volume Score',0)} | RR: {r.get('Risk Reward',0)}:1 | Reasons: {reason_text}")
+            details=escape(f"Data: {r.get('Data state','—')} | Bar: {r.get('Bar (ET)','—')} | Pattern: {r.get('Pattern','-')} | RS vs SPY: {r.get('Relative Strength','-')}% | Stock score: {r.get('Stock Score',0)} | Trade score: {r.get('Trade Score',0)} | Readiness: {r.get('Trade Readiness',0)}% | Trend: {r.get('Trend Strength',0)} | Momentum: {r.get('Momentum',0)} | Volume: {r.get('Volume Score',0)} | RR: {r.get('Risk Reward',0)}:1 | Reasons: {reason_text}")
             rvol_text=f'{r["RVOL"]:.1f}x' if pd.notna(r.get("RVOL")) else '—'; quality=escape(str(r.get("Trade Quality","NO TRADE")))
             quality_short="NT" if quality=="NO TRADE" else quality
             score_pair=f'{int(r.get("Stock Score",0))}·{int(r.get("Trade Score",0))}'

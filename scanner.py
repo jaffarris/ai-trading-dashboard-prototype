@@ -9,7 +9,7 @@ from indicators import (assess_data_quality, calculate_indicators, latest_tradin
 from risk_engine import (analyze_levels, analyze_market_context, analyze_trend, analyze_volume,
                          build_conservative_decision, classify_move_strength)
 
-WATCHLIST = ["TSLA", "NVDA", "BABA", "AAPL", "META", "AMD", "MSFT", "SPY", "QQQ", "RIVN"]
+WATCHLIST = ["TSLA", "NVDA", "BABA", "AAPL", "META", "AMD", "MSFT", "SPY", "QQQ", "RIVN", "SOFI", "PLTR"]
 
 
 def _thresholds(ticker: str) -> tuple[float, float, float]:
@@ -59,7 +59,9 @@ def _scan_symbol(ticker: str, spy: pd.DataFrame, qqq: pd.DataFrame) -> dict | No
             "Confidence": analysis["confidence"],
             "Expected Continuation": round(analysis["expected"]["continuation_move"], 2),
             "RVOL": round(volume["rvol"], 2) if volume["rvol"] else None,
-            "Alert": alert,
+            "Alert": "" if quality.get("delayed") else alert,
+            "Data state": quality["label"], "Bar (ET)": quality.get("bar_time", "—"),
+            "Data valid": not quality.get("delayed"),
         }
     except Exception as exc:
         return {"Ticker": ticker, "Price": None, "Move %": None, "Pullback %": None,
@@ -68,7 +70,7 @@ def _scan_symbol(ticker: str, spy: pd.DataFrame, qqq: pd.DataFrame) -> dict | No
                 "Trade Readiness": 0, "Top Reasons": [], "Relative Strength": None,
                 "Trend Strength": 0, "Momentum": 0, "Volume Score": 0,
                 "Risk Reward": 0.0, "Confidence": 0, "Expected Continuation": 0.0,
-                "RVOL": None, "Alert": str(exc)[:70]}
+                "RVOL": None, "Alert": "Data unavailable", "Data state": "Unavailable", "Bar (ET)": "—", "Data valid": False}
 
 
 def scan_watchlist() -> pd.DataFrame:
