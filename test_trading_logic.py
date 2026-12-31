@@ -39,6 +39,15 @@ class TradingLogicTests(unittest.TestCase):
         self.assertEqual(doji["bias"], "Neutral")
         self.assertTrue(doji["confirmation"])
 
+    def test_swings_ignore_unconfirmed_right_edge(self):
+        from indicators import chart_swing_points
+        data=market_frame().iloc[:7].copy()
+        data["High"]=[101,102,107,103,102,108,109]
+        data["Low"]=[99,98,97,99,100,101,102]
+        points=chart_swing_points(data,now=data.index[-1]+pd.Timedelta(minutes=1))
+        self.assertTrue(any(r["time"]==data.index[2] and r["kind"]=="high" for r in points))
+        self.assertFalse(any(r["time"]>=data.index[-3] for r in points))
+
     def test_early_detection_keeps_closed_inside_bar_pending(self):
         data = market_frame()
         data.loc[data.index[-3], ["Open","High","Low","Close"]] = [104,107,101,105]

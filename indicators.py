@@ -268,6 +268,25 @@ def detect_candlestick_pattern(data: pd.DataFrame) -> tuple[str, str]:
     return winner["name"], winner["bias"]
 
 
+def chart_swing_points(data: pd.DataFrame, window: int = 2, limit: int = 8, now=None) -> list[dict]:
+    """Confirmed local pivots: exclude incomplete bars and require right-hand bars."""
+    if data.empty: return []
+    closed = data if _bar_is_complete(data, now=now) else data.iloc[:-1]
+    recent = closed.tail(80)
+    highs, lows = recent["High"].to_numpy(), recent["Low"].to_numpy()
+    points=[]; prev_high=None; prev_low=None
+    for i in range(window,len(recent)-window):
+        others_high=np.concatenate((highs[i-window:i],highs[i+1:i+window+1]))
+        others_low=np.concatenate((lows[i-window:i],lows[i+1:i+window+1]))
+        if np.isfinite(highs[i]) and np.all(highs[i]>others_high):
+            label="H" if prev_high is None or highs[i]==prev_high else "HH" if highs[i]>prev_high else "LH"
+            points.append({"time":recent.index[i],"label":label,"kind":"high","price":float(highs[i])}); prev_high=highs[i]
+        if np.isfinite(lows[i]) and np.all(lows[i]<others_low):
+            label="L" if prev_low is None or lows[i]==prev_low else "HL" if lows[i]>prev_low else "LL"
+            points.append({"time":recent.index[i],"label":label,"kind":"low","price":float(lows[i])}); prev_low=lows[i]
+    return points[-limit:]
+
+
 def pattern_trigger_bounds(data: pd.DataFrame, name: str, pattern_time) -> tuple[float, float]:
     """Price boundaries of the detected candle; inside bars require the mother range."""
     pos = int(data.index.get_loc(pattern_time))
