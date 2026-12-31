@@ -27,7 +27,7 @@ CHART_HTML = """
 """
 
 CHART_CSS = """
-.live-chart-shell{height:407px;position:relative;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:9px;background:#fff;overflow:hidden;font-family:Inter,Segoe UI,sans-serif}
+.live-chart-shell{height:500px;position:relative;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:9px;background:#fff;overflow:hidden;font-family:Inter,Segoe UI,sans-serif}
 .chart-head{height:29px;box-sizing:border-box;padding:5px 8px;color:#243247;font-size:10px;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;position:absolute;z-index:4;left:0;right:0;top:0;background:linear-gradient(#fff 72%,rgba(255,255,255,.2));pointer-events:none}.chart-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}.indicator-chip,.auto-fit,.reset-chart{height:20px;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:4px;background:#fff;color:#53647a;font:700 8px Inter,Segoe UI,sans-serif;padding:2px 5px;cursor:pointer}.indicator-chip{opacity:.45}.indicator-chip.active{opacity:1;background:#f5f8fb}.indicator-chip i,.level-key i{display:inline-block;width:7px;height:2px;margin-right:3px;vertical-align:middle}.indicator-chip:hover,.auto-fit:hover,.reset-chart:hover{border-color:#35aee8;background:#eaf7fd}.auto-fit{color:#607086}.auto-fit.active{color:#0877b5;border-color:#8dcceb;background:#eaf7fd}.reset-chart{color:#0877b5}.level-key{font-size:8px;font-weight:800;color:#607086;padding:0 2px}.support-dot{background:#25d695}.resistance-dot{background:#ff5c72}.chart-status{color:#138b62;font-size:8px;font-weight:800;margin-left:2px}.chart-host{position:absolute;inset:0}.chart-error{display:none;position:absolute;left:10px;bottom:7px;color:#d93f56;font-size:9px;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
 .session-layer{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}.session-band{position:absolute;top:29px;bottom:23px;border-left:1px solid;border-right:1px solid;box-sizing:border-box}.session-band.premarket{background:rgba(245,158,11,.11);border-color:rgba(194,113,0,.25)}.session-band.afterhours{background:rgba(37,99,235,.10);border-color:rgba(37,99,235,.22)}.session-tag{position:absolute;top:3px;left:4px;font-size:7px;font-weight:900;letter-spacing:.6px}.premarket .session-tag{color:#9a5a00}.afterhours .session-tag{color:#2456b8}.chart-error{z-index:5}
 @media(max-width:600px){.chart-head{height:48px;display:block;padding:4px 5px}.chart-symbol{display:block;height:16px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-tools{gap:2px;width:100%;justify-content:space-between}.indicator-chip,.auto-fit,.reset-chart{height:22px;font-size:7px;padding:2px 3px}.chart-status,.level-key{display:none}.session-band{top:48px}.chart-error{left:5px;right:5px;font-size:8px}}
@@ -49,7 +49,7 @@ export default async function(component) {
     parentElement.querySelector('.chart-status').textContent = 'YAHOO FEED';
     const LC = await import('https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/+esm');
     const chart = LC.createChart(host, {
-      width: host.clientWidth, height: 405,
+      width: host.clientWidth, height: 498,
       layout: { background: { color: '#ffffff' }, textColor: '#526176', fontFamily: 'Inter, Segoe UI, sans-serif', fontSize: 10 },
       grid: { vertLines: { color: '#edf1f6' }, horzLines: { color: '#dfe5ed' } },
       crosshair: { mode: LC.CrosshairMode.Normal },
@@ -227,7 +227,7 @@ def render_live_chart(data: pd.DataFrame, ticker: str, support: float, resistanc
                         "end": to_chart_timestamp(frame.index[-1], interval_seconds)})
     latest_minute = data.index[-1].hour * 60 + data.index[-1].minute if not data.empty else 0
     session_label = "EXTENDED HOURS" if latest_minute < 570 or latest_minute >= 960 else "REGULAR HOURS"
-    _live_chart(key="persistent-price-chart-v2", height=407, data={"ticker": ticker, "candles": list(candles.values()),
+    _live_chart(key="persistent-price-chart-v2", height=500, data={"ticker": ticker, "candles": list(candles.values()),
         "interval": interval, "interval_seconds": interval_seconds, "focus_time": focus_time,
         "session_label": session_label,
         "ema9": _series(data, "EMA9", interval_seconds), "ema20": _series(data, "EMA20", interval_seconds),
