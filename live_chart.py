@@ -16,8 +16,8 @@ CHART_HTML = """
       <button class="indicator-chip active" data-indicator="vwap" title="VWAP: volume-weighted average price used as an intraday fair-value benchmark"><i style="background:#a778ff"></i>VWAP</button>
       <button class="indicator-chip active" data-indicator="volume" title="Volume: shares traded during each candle"><i style="background:#7189a6"></i>VOL</button>
       <span class="level-key" title="Green S is support; red R is resistance"><i class="support-dot"></i>S / <i class="resistance-dot"></i>R</span>
-      <button class="auto-fit active" title="Automatically fit the price scale to the candles currently visible">AUTO FIT</button>
-      <button class="reset-chart" title="Restore the full session and turn all indicators on">↺ RESET VIEW</button>
+      <button class="auto-fit active" title="Zoom to recent candles and fit their price range">AUTO FIT</button>
+      <button class="reset-chart" title="Restore the full chart view without changing indicators">↺ RESET VIEW</button>
       <span class="chart-status">● YAHOO LIVE</span>
     </div>
   </div>
@@ -28,9 +28,9 @@ CHART_HTML = """
 
 CHART_CSS = """
 .live-chart-shell{height:500px;position:relative;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:9px;background:#fff;overflow:hidden;font-family:Inter,Segoe UI,sans-serif}
-.chart-head{height:29px;box-sizing:border-box;padding:5px 8px;color:#243247;font-size:10px;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;position:absolute;z-index:4;left:0;right:0;top:0;background:linear-gradient(#fff 72%,rgba(255,255,255,.2));pointer-events:none}.chart-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}.indicator-chip,.auto-fit,.reset-chart{height:20px;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:4px;background:#fff;color:#53647a;font:700 8px Inter,Segoe UI,sans-serif;padding:2px 5px;cursor:pointer}.indicator-chip{opacity:.45}.indicator-chip.active{opacity:1;background:#f5f8fb}.indicator-chip i,.level-key i{display:inline-block;width:7px;height:2px;margin-right:3px;vertical-align:middle}.indicator-chip:hover,.auto-fit:hover,.reset-chart:hover{border-color:#35aee8;background:#eaf7fd}.auto-fit{color:#607086}.auto-fit.active{color:#0877b5;border-color:#8dcceb;background:#eaf7fd}.reset-chart{color:#0877b5}.level-key{font-size:8px;font-weight:800;color:#607086;padding:0 2px}.support-dot{background:#25d695}.resistance-dot{background:#ff5c72}.chart-status{color:#138b62;font-size:8px;font-weight:800;margin-left:2px}.chart-host{position:absolute;inset:0}.chart-error{display:none;position:absolute;left:10px;bottom:7px;color:#d93f56;font-size:9px;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
+.chart-head{height:29px;box-sizing:border-box;padding:5px 8px;color:#243247;font-size:10px;letter-spacing:.3px;display:flex;align-items:center;justify-content:space-between;position:absolute;z-index:4;left:0;right:0;top:0;background:linear-gradient(#fff 72%,rgba(255,255,255,.2));pointer-events:none}.chart-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}.indicator-chip,.auto-fit,.reset-chart{height:20px;box-sizing:border-box;border:1px solid #ccd5e1;border-radius:4px;background:#fff;color:#53647a;font:700 8px Inter,Segoe UI,sans-serif;padding:2px 5px;cursor:pointer}.indicator-chip{opacity:.45}.indicator-chip.active{opacity:1;background:#f5f8fb}.indicator-chip i,.level-key i{display:inline-block;width:7px;height:2px;margin-right:3px;vertical-align:middle}.indicator-chip:hover,.auto-fit:hover,.reset-chart:hover{border-color:#35aee8;background:#eaf7fd}.auto-fit{color:#607086}.auto-fit.active{color:#0877b5;border-color:#8dcceb;background:#eaf7fd}.reset-chart{color:#0877b5}.auto-fit,.reset-chart{font-size:10px;min-width:58px;white-space:nowrap}.level-key{font-size:8px;font-weight:800;color:#607086;padding:0 2px}.support-dot{background:#25d695}.resistance-dot{background:#ff5c72}.chart-status{color:#138b62;font-size:8px;font-weight:800;margin-left:2px}.chart-host{position:absolute;inset:0}.chart-error{display:none;position:absolute;left:10px;bottom:7px;color:#d93f56;font-size:9px;background:rgba(255,255,255,.9);padding:3px 6px;border-radius:4px}
 .session-layer{position:absolute;inset:0;z-index:2;pointer-events:none;overflow:hidden}.session-band{position:absolute;top:29px;bottom:23px;border-left:1px solid;border-right:1px solid;box-sizing:border-box}.session-band.premarket{background:rgba(245,158,11,.11);border-color:rgba(194,113,0,.25)}.session-band.afterhours{background:rgba(37,99,235,.10);border-color:rgba(37,99,235,.22)}.session-tag{position:absolute;top:3px;left:4px;font-size:7px;font-weight:900;letter-spacing:.6px}.premarket .session-tag{color:#9a5a00}.afterhours .session-tag{color:#2456b8}.chart-error{z-index:5}
-@media(max-width:600px){.chart-head{height:48px;display:block;padding:4px 5px}.chart-symbol{display:block;height:16px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-tools{gap:2px;width:100%;justify-content:space-between}.indicator-chip,.auto-fit,.reset-chart{height:22px;font-size:7px;padding:2px 3px}.chart-status,.level-key{display:none}.session-band{top:48px}.chart-error{left:5px;right:5px;font-size:8px}}
+@media(max-width:600px){.chart-head{height:54px;display:block;padding:4px 5px}.chart-symbol{display:block;height:16px;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-tools{gap:2px;width:100%;justify-content:space-between}.indicator-chip,.auto-fit,.reset-chart{height:22px;font-size:7px;padding:2px 3px}.auto-fit,.reset-chart{height:28px;font-size:8px;min-width:50px}.chart-status,.level-key{display:none}.session-band{top:54px}.chart-error{left:5px;right:5px;font-size:8px}}
 """
 
 CHART_JS = """
@@ -82,7 +82,7 @@ export default async function(component) {
     const resistanceLine = candles.createPriceLine({price:data.resistance,color:'#ff5c72',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'R'});
     const supportLine = candles.createPriceLine({price:data.support,color:'#25d695',lineWidth:1,lineStyle:LC.LineStyle.Dotted,axisLabelVisible:true,title:'S'});
     const sessionLayer = document.createElement('div'); sessionLayer.className = 'session-layer'; host.appendChild(sessionLayer);
-    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true,autoFitFrame:null };
+    state = { chart,candles,ema9,ema20,vwap,volume,resistanceLine,supportLine,sessionLayer,sessionRanges:[],currentCandles:[],ticker:null,interval:null,dashboardInterval:null,lastTime:null,lastFocus:null,timer:null,localBridge,autoFit:true };
     parentElement.__apexChart = state;
     const drawSessionBands = () => {
       state.sessionLayer.innerHTML = '';
@@ -107,21 +107,34 @@ export default async function(component) {
       state.sessionRanges = dataset.sessions || []; state.lastTime = Number(dataset.candles.at(-1)?.time);
       symbolLabel.textContent = `${state.ticker} · ${state.interval.toUpperCase()} · EXTENDED HOURS`;
       symbolLabel.textContent = `${state.ticker} - ${state.interval.toUpperCase()} - ${dataset.session_label}`;
-      if (fitView) state.chart.timeScale().fitContent();
+      if (fitView) state.resetView();
       requestAnimationFrame(state.drawSessionBands);
     };
+    // Refit the price axis only when explicitly requested. Native pan and zoom
+    // remain interactive; periodic data refresh must not override the viewport.
     state.forceAutoFit = () => {
       state.autoFit = true;
+      state.chart.priceScale('right').applyOptions({autoScale:true});
       parentElement.querySelector('.auto-fit').classList.add('active');
-      if (state.autoFitFrame) cancelAnimationFrame(state.autoFitFrame);
-      state.autoFitFrame = requestAnimationFrame(() => {
-        state.chart.priceScale('right').applyOptions({autoScale:true});
-        state.candles.applyOptions({visible:true});
-        state.autoFitFrame = null;
-      });
+    };
+    state.snapRecent = () => {
+      const count = state.currentCandles.length;
+      if (!count) return;
+      // Target a useful candle width on either a phone or a desktop.
+      const usableWidth = Math.max(120, host.clientWidth - 75);
+      const bars = Math.min(count, Math.max(12, Math.min(80, Math.floor(usableWidth / 11))));
+      const last = count - 1;
+      state.chart.timeScale().setVisibleLogicalRange({from:last-bars+1, to:last+3});
+      state.forceAutoFit();
+      requestAnimationFrame(state.drawSessionBands);
+    };
+    state.resetView = () => {
+      state.chart.timeScale().resetTimeScale();
+      state.chart.timeScale().fitContent();
+      state.forceAutoFit();
+      requestAnimationFrame(state.drawSessionBands);
     };
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
-      if (state.autoFit) state.forceAutoFit();
       requestAnimationFrame(drawSessionBands);
     });
     new ResizeObserver(() => { chart.applyOptions({width:host.clientWidth}); requestAnimationFrame(drawSessionBands); }).observe(host);
@@ -132,16 +145,8 @@ export default async function(component) {
         seriesMap[chip.dataset.indicator].applyOptions({visible:chip.classList.contains('active')});
       };
     });
-    parentElement.querySelector('.reset-chart').onclick = () => {
-      chart.timeScale().fitContent();
-      state.forceAutoFit();
-      parentElement.querySelectorAll('.indicator-chip').forEach((chip) => {
-        chip.classList.add('active'); seriesMap[chip.dataset.indicator].applyOptions({visible:true});
-      });
-    };
-    parentElement.querySelector('.auto-fit').onclick = () => {
-      state.forceAutoFit();
-    };
+    parentElement.querySelector('.reset-chart').onclick = state.resetView;
+    parentElement.querySelector('.auto-fit').onclick = state.snapRecent;
   }
 
   if (state.ticker !== data.ticker || state.dashboardInterval !== data.interval) {
@@ -149,10 +154,26 @@ export default async function(component) {
     state.dashboardInterval = data.interval;
     state.applyDataset(data,true);
   } else if (state.interval === data.interval) {
-    const visibleRange = state.chart.timeScale().getVisibleRange();
+    const scale = state.chart.timeScale();
+    const previous = state.currentCandles;
+    const range = scale.getVisibleLogicalRange();
+    const anchor = previous[0]?.time;
+    const wasAtLatest = range && range.to >= previous.length - 2;
     state.applyDataset(data,false);
-    if (visibleRange) state.chart.timeScale().setVisibleRange(visibleRange);
-    if (state.autoFit) state.forceAutoFit();
+    if (range && previous.length && data.candles.length) {
+      // Preserve fractional logical ranges, including candle width and padding.
+      // Follow new candles only if the user was already viewing the latest bars.
+      let shift = data.candles.findIndex(item => item.time === anchor);
+      if (wasAtLatest) shift = data.candles.length - previous.length;
+      else if (shift < 0) {
+        const newAnchor = data.candles[0].time;
+        const oldIndex = previous.findIndex(item => item.time === newAnchor);
+        shift = oldIndex >= 0 ? -oldIndex : 0;
+      }
+      const from = range.from + shift, to = range.to + shift;
+      if (to >= 0 && from < data.candles.length) scale.setVisibleLogicalRange({from,to});
+      else state.resetView();
+    }
   }
 
   const focusKey = data.focus_time ? `${data.ticker}-${data.interval}-${data.focus_time}` : null;
@@ -175,6 +196,8 @@ export default async function(component) {
           errorLabel.style.display='none'; return;
         }
         state.candles.update(point.candle);
+        if (incomingTime === state.lastTime && state.currentCandles.length) state.currentCandles[state.currentCandles.length - 1] = point.candle;
+        else state.currentCandles.push(point.candle);
         if (point.ema9?.value != null && Number.isFinite(Number(point.ema9.value))) state.ema9.update(point.ema9);
         if (point.ema20?.value != null && Number.isFinite(Number(point.ema20.value))) state.ema20.update(point.ema20);
         if (point.vwap?.value != null && Number.isFinite(Number(point.vwap.value))) state.vwap.update(point.vwap);
